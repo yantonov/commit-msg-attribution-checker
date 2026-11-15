@@ -100,12 +100,6 @@ fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
-/// A message match prints `line N` first, then the target alongside the one word
-/// the target adds: the trailer key for a trailer match, and the target's own name
-/// otherwise.
-///
-/// An identity match has no message line, so it prints the bare target and no
-/// parenthesised position is invented.
 fn position(found: &Match) -> String {
     let Some(line) = found.line else {
         return found.target.to_string();

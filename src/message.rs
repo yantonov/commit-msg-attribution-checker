@@ -32,15 +32,11 @@ impl Trailer {
     }
 }
 
-/// A comment line is kept in [`Message::lines`] rather than dropped, because a
-/// match is numbered by file line: dropping the line would leave a gap the report
-/// has to explain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub number: usize,
     pub text: String,
     pub comment: bool,
-    /// Always `None` on a comment line, because `#` cannot start a key.
     pub trailer: Option<Trailer>,
 }
 
@@ -81,8 +77,6 @@ impl Message {
         self.lines.iter().filter(|line| !line.comment)
     }
 
-    /// Literally the first non-comment line, not the first non-blank one: an empty
-    /// file, or one with only comments, has no subject.
     pub fn subject(&self) -> Option<&Line> {
         self.lines_to_match().next()
     }
@@ -103,14 +97,11 @@ fn parse_lines(text: &str) -> Vec<Line> {
         .enumerate()
         .map(|(index, raw)| {
             let comment = is_comment(raw);
-            // A CRLF file would otherwise leave `\r` at the end of every value a
-            // pattern tests.
             let line = raw.strip_suffix('\r').unwrap_or(raw);
             Line {
                 number: index + 1,
                 text: line.to_owned(),
                 comment,
-                // No comment guard: `#` cannot start a key.
                 trailer: parse_trailer(line),
             }
         })
@@ -120,7 +111,6 @@ fn parse_lines(text: &str) -> Vec<Line> {
 /// Only a `#` in the first column is a comment. This is git's own rule, so
 /// `cleanup=strip` and the check here agree on which lines disappear.
 fn is_comment(raw: &str) -> bool {
-    // The first byte of the raw line: a `\r` strip could not change this answer.
     raw.as_bytes().first() == Some(&b'#')
 }
 

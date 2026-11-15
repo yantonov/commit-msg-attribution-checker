@@ -142,13 +142,6 @@ pub fn resolve(inputs: &Inputs<'_>) -> Result<Identity, IdentityError> {
     })
 }
 
-/// Whether git can name a repository from the injected directory.
-///
-/// `rev-parse --git-dir` answers for a work tree and for a bare repository
-/// alike, and fails outside both, so its status is the skip signal. A `git var`
-/// failure is deliberately not the signal: outside a repository
-/// `git var` still prints an identity built from the user's global config, and
-/// git will not record that as this commit's committer.
 fn in_repository(inputs: &Inputs<'_>) -> Result<bool, IdentityError> {
     Ok(git(inputs, &["rev-parse", "--git-dir"])?.status.success())
 }

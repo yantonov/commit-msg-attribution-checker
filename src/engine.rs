@@ -92,7 +92,6 @@ pub fn run(config: &Config, message: &Message, identity: Option<&Identity>) -> V
     matches
 }
 
-/// A skipped target tests nothing.
 fn identity_pass(
     config: &Config,
     identity: Option<&Identity>,
@@ -103,8 +102,6 @@ fn identity_pass(
         return;
     };
 
-    // Author before committer, so two matches of the same name report in a fixed
-    // order.
     for (target, value) in [
         (Target::Author, &identity.author),
         (Target::Committer, &identity.committer),
@@ -118,7 +115,6 @@ fn identity_pass(
                 continue;
             }
             recorded[index] = true;
-            // No line number: the identity is commit metadata, not message text.
             matches.push(Match::new(pattern, text.to_owned(), None, None));
         }
     }
@@ -133,7 +129,6 @@ fn trailer_pass(
     recorded: &mut [bool],
     matches: &mut Vec<Match>,
 ) -> bool {
-    // A comment line offers no trailer either, because `#` cannot start a key.
     let Some(trailer) = &line.trailer else {
         return false;
     };

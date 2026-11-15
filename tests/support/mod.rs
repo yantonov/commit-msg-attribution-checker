@@ -20,12 +20,7 @@ pub fn hook_script(command: &str) -> String {
     format!("#!/bin/sh\nexec {command} verify \"$1\"\n")
 }
 
-/// The path from `CARGO_BIN_EXE_*` holds backslashes on Windows and may hold
-/// spaces. A `sh` script reads a backslash as an escape and an unquoted space as
-/// a word break, so the separators become `/` (git's own `sh` accepts them on
-/// Windows) and the result is double-quoted, with the characters that stay
-/// special inside double quotes escaped. Replacing `\` first means the escaping
-/// loop never sees one.
+/// Backslashes become separators, so the escaping loop below never sees one.
 pub fn shell_command(path: &Path) -> String {
     let text = path.display().to_string().replace('\\', "/");
     let mut quoted = String::with_capacity(text.len() + 2);
