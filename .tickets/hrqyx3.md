@@ -1,11 +1,12 @@
 ---
 title: "Drop the historical commit fixtures from the dogfood test"
-status: in_progress
+status: closed
 priority: 2
 deps: []
 attachments: []
 created: 2026-11-15T10:04:12Z
-updated: 2026-11-15T10:04:13Z
+updated: 2026-11-15T10:04:56Z
+closed-at: 2026-11-15T10:04:56Z
 ---
 tests/dogfood.rs embeds two messages read out of git history (SPEC_COMMIT, BACKLOG_COMMIT) with their SHAs, plus a fixture whose body says it replays them. They are the only comments and constants in the tree that point at a past decision instead of at current behaviour, and the SHAs cannot be checked from a fresh clone anyway: the test asserts prose still passes, not that those commits existed.
 
