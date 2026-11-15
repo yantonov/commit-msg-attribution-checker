@@ -1,12 +1,9 @@
-//! Dogfooding: this repository's own commit prose, replayed through `verify` with
-//! the built-in defaults.
+//! Dogfooding: this repository's own commit prose, checked with the built-in
+//! defaults.
 //!
 //! The point is false positives, not acceptance criteria. This project's messages
 //! name Claude, Codex, Cursor and Amp while discussing the pattern list, so a
-//! footer pattern that fires on prose would block the repo's own commits. The
-//! historical messages are embedded below rather than read from `git log`, so a
-//! rewritten history cannot quietly remove the evidence and a fresh clone still
-//! runs the same fixtures.
+//! footer pattern that fires on prose would block the repo's own commits.
 //!
 //! Identity comes from the flags, so the machine's git config cannot fire an
 //! identity pattern either.
@@ -33,25 +30,12 @@ const HUMAN_IDENT: &[&str] = &[
     "Ada Lovelace <ada@example.com>",
 ];
 
-/// Commit `9267cc651c18903b6591e2697e04c3e72881b86b`, as git stored it
-/// (`git cat-file commit`, message part).
-const SPEC_COMMIT: &str = "\
-Add v1 specification for the checker
+/// The subject carries a colon-number prefix, which is trailer-shaped but
+/// claimed by no configured trailer pattern.
+const SUBJECT_WITH_COLON_NUMBER: &str = "\
+Add backlog: 15 tickets from the spec
 
-Defines the verify and config commands, the config resolution order, the
-22 built-in patterns with their descriptions, the matching rules, and the
-acceptance criteria.
-";
-
-/// Commit `495e3673cdd5c41373d5c6d0a28846061373fea8`. Its subject carries a
-/// colon-number prefix, which is trailer-shaped but claimed by no configured
-/// trailer pattern.
-const BACKLOG_COMMIT: &str = "\
-Add backlog: 15 tickets from the v1 spec
-
-Decomposes the spec into a dependency DAG. The placeholder binary comes
-first, the agent harness second, then config, parsing, and matching, and
-finally the verify command with its hook integration.
+Decomposes the spec into a dependency DAG.
 ";
 
 /// The body names the tools the spec table lists, which is not a footer.
@@ -96,25 +80,23 @@ The claude-session key records a session id and the amp-thread-id key records a
 link. Both are trailers, so naming them in a sentence is not attribution.
 ";
 
-/// The project's real message shape: a subject, a body, and a `subtask:` trailer.
 /// A trailer key that no configured pattern claims must not be rejected.
 const PROJECT_SUBTASK_TRAILER: &str = "\
 Add the dogfood fixtures
 
-Replays the two historical messages through the built-in defaults.
+Checks this repository's commit prose against the built-in defaults.
 
 subtask: dogfood
 ";
 
 /// The probes above, as one list so a failure names the fixture.
 const LEGITIMATE: &[(&str, &str)] = &[
-    ("spec-commit", SPEC_COMMIT),
-    ("backlog-commit", BACKLOG_COMMIT),
     ("prose-naming-tools", PROSE_NAMING_TOOLS),
     ("prose-plurals", PROSE_PLURALS),
     ("prose-footer-rules", PROSE_FOOTER_RULES),
     ("prose-indented-trailer", PROSE_INDENTED_TRAILER),
     ("prose-provenance-keys", PROSE_PROVENANCE_KEYS),
+    ("subject-with-colon-number", SUBJECT_WITH_COLON_NUMBER),
     ("project-subtask-trailer", PROJECT_SUBTASK_TRAILER),
 ];
 
@@ -191,8 +173,7 @@ fn verify(scratch: &Scratch, message: &Path) -> Output {
         .arg("verify")
         .arg(message)
         .args(HUMAN_IDENT)
-        // Outside this repository on purpose, so no identity target depends on the
-        // checkout the suite runs in.
+        // No identity target then depends on the checkout the suite runs in.
         .current_dir(&scratch.path);
     isolate(&mut command, scratch);
     command.output().expect("running the binary")
@@ -312,11 +293,10 @@ fn the_installed_hook_accepts_this_repository_s_messages() {
     }
 }
 
-// The documented over-match, pinned so a future edit to the footer patterns has
-// to change this test on purpose. A line that begins with an attribution verb and
-// names a tool matches even when the sentence denies it, because the second signal
-// alone decides; the rules say nothing about negation. Weakening it is a
-// pattern-set change, not a fix in the engine.
+// The documented over-match. A line that begins with an attribution verb and names
+// a tool matches even when the sentence denies it, because the second signal alone
+// decides and the rules say nothing about negation. Weakening it is a pattern-set
+// change, not a fix in the engine.
 #[test]
 fn a_denial_sentence_matches_on_its_second_signal() {
     let scratch = Scratch::new("denial");

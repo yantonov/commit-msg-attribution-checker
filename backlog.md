@@ -1,4 +1,5 @@
 ## Active
+- [>] Drop the historical commit fixtures from the dogfood test #hrqyx3
 
 ## Closed
 - [x] App placeholder: cargo scaffold #app-placeholder

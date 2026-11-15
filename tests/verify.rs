@@ -141,9 +141,8 @@ fn require_git() {
     }
 }
 
-/// A scratch directory no repository claims, with the assumption checked rather
-/// than assumed: the repo under the user's home makes "a temp dir is outside"
-/// worth asserting.
+/// A scratch directory no repository claims. Checked rather than assumed, because
+/// a repo under the user's home would make a temp dir not be outside.
 fn outside_a_repository(name: &str) -> Scratch {
     require_git();
     let scratch = Scratch::new(name);

@@ -324,8 +324,7 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
     );
 }
 
-// The known gap, asserted rather than assumed: `--no-verify` still commits the
-// message the hook rejects.
+// `--no-verify` still commits the message the hook rejects.
 #[test]
 fn the_hook_does_not_fire_for_git_commit_no_verify() {
     require_git();
@@ -348,8 +347,8 @@ fn the_hook_does_not_fire_for_git_commit_no_verify() {
         git_output(&bypassed)
     );
 
-    // Not a tolerance: `verify` rejects exactly the bytes git recorded, so the
-    // repository now holds a commit the tool would refuse.
+    // `verify` rejects exactly the bytes git recorded, so the repository now
+    // holds a commit the tool would refuse.
     let stored = repo.git(&["log", "-1", "--format=%B"]);
     assert!(
         stored.status.success(),

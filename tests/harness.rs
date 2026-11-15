@@ -1,6 +1,5 @@
-//! Guards the harness files themselves. Every later ticket is verified with
-//! `make check`, so a `TODO` placeholder that survives in `AGENTS.md` or
-//! `Makefile` would silently weaken that verification.
+//! Guards the harness files themselves: a `TODO` placeholder left in `AGENTS.md`
+//! or `Makefile` would silently weaken what `make check` verifies.
 
 use std::fs;
 use std::path::Path;
