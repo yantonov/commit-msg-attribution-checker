@@ -15,14 +15,6 @@ use crate::resolve::{self, Inputs};
 /// Prefix on every diagnostic, so a hook log names the tool.
 const NAME: &str = "commit-msg-attribution-checker";
 
-/// `verify <msg-file>`: check one message file.
-///
-/// `--json` changes the format of the report and nothing else, so the same
-/// message yields the same exit status either way.
-///
-/// The three inputs are read in the order the user can fix them: the message
-/// file, then the config, then the identity. A file read is cheap, so a mistyped
-/// path is reported as a mistyped path even when the config is also broken.
 pub fn verify(
     msg_file: &Path,
     config_flag: Option<PathBuf>,
@@ -93,10 +85,6 @@ pub fn verify(
     }
 }
 
-/// The `-v` notes for each identity target that contributed no value.
-///
-/// Pure, so the decision that a skip changes no outcome is testable without a
-/// binary or a repository.
 fn skip_notes(identity: &Identity) -> Vec<String> {
     let mut notes = Vec::new();
     for (target, value) in [
@@ -112,13 +100,6 @@ fn skip_notes(identity: &Identity) -> Vec<String> {
     notes
 }
 
-/// `config defaults`: write the built-in config as TOML to stdout.
-///
-/// The bytes come from [`defaults_toml`] untouched: it is also what `config
-/// create` writes, so formatting anything here would let the two diverge.
-///
-/// The user config is deliberately not resolved: this command answers what the
-/// binary ships, so a missing or broken `--config` path must not change it.
 pub fn config_defaults() -> ExitCode {
     let mut stdout = io::stdout().lock();
     match write_defaults(&mut stdout) {
@@ -139,19 +120,8 @@ fn write_defaults(out: &mut impl Write) -> io::Result<()> {
     out.flush()
 }
 
-/// `config show`: write the effective config to stdout, with a header comment
-/// naming the source.
-///
-/// The body is the loaded [`Config`](crate::config::Config) re-serialized, not
-/// the file text: a hand-edited file keeps its unreadable formatting in the
-/// file, and the command exists to show what `verify` will apply.
-///
-/// Every load failure is exit 2 with the reason on stderr. The message is
-/// printed once: [`LoadError`](crate::resolve::LoadError) already names the path.
 pub fn config_show(flag: Option<PathBuf>) -> ExitCode {
     let inputs = Inputs::from_env(flag);
-    // `default_patterns` is the resolver's fallback step, so the list shown here
-    // is the shipped one.
     let resolved = match resolve::resolve(&inputs, default_patterns) {
         Ok(resolved) => resolved,
         Err(error) => {
@@ -181,8 +151,6 @@ pub fn config_show(flag: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// The header comment and the serialized config.
-///
 /// The header is a comment so the whole output still loads through
 /// `Config::parse`; one line, then no blank line, because a blank line between
 /// the comment and the document reads like part of the header.
@@ -191,13 +159,6 @@ fn document(resolved: &resolve::Resolved) -> Result<String, toml::ser::Error> {
     Ok(format!("# source: {}\n{body}", resolved.source))
 }
 
-/// `config create`: write the built-in config to the resolved path and print
-/// that path.
-///
-/// The bytes are [`defaults_toml`]'s, untouched, so the created file is what
-/// `config defaults` prints. The path comes from the resolution order, so
-/// `--config` and the environment variable decide where the file goes and no
-/// run depends on the machine's home directory.
 pub fn config_create(flag: Option<PathBuf>) -> ExitCode {
     let inputs = Inputs::from_env(flag);
     let path = match create(&inputs) {
@@ -211,7 +172,6 @@ pub fn config_create(flag: Option<PathBuf>) -> ExitCode {
     };
 
     let mut stdout = io::stdout().lock();
-    // Only the path, so `$(config create)` is usable as the file name.
     match writeln!(stdout, "{}", path.display()).and_then(|()| stdout.flush()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -224,16 +184,11 @@ pub fn config_create(flag: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// Why `config create` refused. Every variant is exit 2.
+/// Every variant is exit 2.
 #[derive(Debug)]
 enum CreateError {
-    /// Neither `--config`, nor the environment variable, nor the default path
-    /// names a file, so there is nowhere to write.
     NoPath,
-    /// The target exists, and it is left byte-identical.
     Exists { path: PathBuf },
-    /// Creating a directory, writing the temporary file, or claiming the target
-    /// name failed.
     Io { path: PathBuf, source: io::Error },
 }
 
@@ -255,10 +210,6 @@ impl std::fmt::Display for CreateError {
     }
 }
 
-/// Write the defaults at the resolved path and return the absolute path.
-///
-/// The steps are ordered so that nothing is created when the command is going
-/// to refuse: the target is checked first, then the directories, then the file.
 fn create(inputs: &Inputs) -> Result<PathBuf, CreateError> {
     let path = resolve::target_path(inputs).ok_or(CreateError::NoPath)?;
     // The absolute path, because a relative `--config` is resolved against the
@@ -284,12 +235,12 @@ fn create(inputs: &Inputs) -> Result<PathBuf, CreateError> {
     Ok(path)
 }
 
-/// The fast refusal, which also keeps `create` from calling `create_dir_all`
-/// for a user who already has a config. The publish below is what actually
-/// guarantees no overwrite, including against a concurrent run.
+/// The fast refusal, which also keeps `create` from calling `create_dir_all` for
+/// a user who already has a config. The publish below is what actually guarantees
+/// no overwrite, including against a concurrent run.
 ///
-/// `symlink_metadata` rather than `exists`, so a dangling symbolic link counts
-/// as occupied: writing through it would put the file outside the named path.
+/// `symlink_metadata` rather than `exists`, so a dangling symbolic link counts as
+/// occupied: writing through it would put the file outside the named path.
 fn check_absent(path: &Path) -> Result<(), CreateError> {
     match fs::symlink_metadata(path) {
         Ok(_) => Err(CreateError::Exists {
@@ -363,11 +314,9 @@ fn write_temp(temp: &Path, bytes: &[u8], path: &Path) -> Result<(), CreateError>
     file.sync_all().map_err(|source| io_error(path, source))
 }
 
-/// Give the temp file's bytes the target name, failing when the target exists.
-///
 /// Not `fs::rename`, for the reason given on [`write_atomically`]. A hard link
-/// fails with `AlreadyExists` on Unix and on Windows, and is atomic, so the
-/// target name either stays absent or names the complete file.
+/// fails with `AlreadyExists` on Unix and on Windows, so the target name either
+/// stays absent or names the complete file.
 fn publish(temp: &Path, path: &Path) -> Result<(), CreateError> {
     match fs::hard_link(temp, path) {
         Ok(()) => {}
@@ -394,7 +343,6 @@ fn publish(temp: &Path, path: &Path) -> Result<(), CreateError> {
 mod tests {
     use super::*;
 
-    /// Fails every write, standing in for a broken pipe or a full disk.
     struct FailingWriter;
 
     impl Write for FailingWriter {
@@ -407,8 +355,6 @@ mod tests {
         }
     }
 
-    /// One target resolved, the other skipped, which is the state a single
-    /// `--author` flag outside a repository produces.
     fn half_skipped() -> identity::Identity {
         identity::Identity {
             author: identity::Value::Resolved("A (aider)".to_owned()),
@@ -453,8 +399,6 @@ mod tests {
 
     #[test]
     fn stdout_bytes_are_exactly_the_serializer_output() {
-        // The command adds no formatting, so its bytes cannot drift from
-        // `config create`.
         let mut written = Vec::new();
         write_defaults(&mut written).expect("a Vec write cannot fail");
 
@@ -511,7 +455,6 @@ mod tests {
         let document = document(&resolved).expect("the model serializes");
 
         assert_eq!(document.lines().next(), Some("# source: built-in defaults"));
-        // The defaults carry `version = 1`, so the fallback emits it.
         assert!(document.contains("\nversion = 1\n"), "{document}");
         assert_eq!(
             document.matches("[[pattern]]").count(),
@@ -521,8 +464,6 @@ mod tests {
 
     #[test]
     fn show_body_is_the_model_not_the_file_text() {
-        // A file that loads with odd formatting must come back canonical, or
-        // `config show` would just be `cat`.
         let text = "  version=1 # mine\n\n[[pattern]]\n  target = 'subject'\n id='p'\n  regex = '^a'\n description = 'd'\n";
         let resolved = resolved(resolve::Source::BuiltInDefaults, text);
 
@@ -537,8 +478,6 @@ mod tests {
 
     #[test]
     fn show_of_an_empty_pattern_list_keeps_only_the_header() {
-        // No `[[pattern]]` entry disables all checking, so this is a real
-        // configuration and the output must still load.
         let resolved = resolved(resolve::Source::BuiltInDefaults, "version = 1\n");
 
         let document = document(&resolved).expect("the model serializes");
@@ -573,7 +512,6 @@ mod tests {
             defaults_toml(),
             "one serializer for the printed and the written bytes"
         );
-        // A later `verify` has to be able to load what this wrote.
         crate::config::Config::parse(&text).expect("the created file is a valid config");
         assert!(
             returned.is_absolute(),
@@ -587,8 +525,6 @@ mod tests {
 
     #[test]
     fn writes_without_leaving_a_temporary_file() {
-        // The temp name lives beside the target, so a leak shows up as a second
-        // entry.
         let dir = scratch("temp");
         let inputs = Inputs {
             flag: Some(dir.join("config.toml")),
@@ -613,8 +549,6 @@ mod tests {
 
     #[test]
     fn refuses_an_existing_target_and_leaves_it_identical() {
-        // The function-level half of the refusal; the spawned-binary test in
-        // tests/config_create.rs asserts the exit status and the stream.
         let dir = scratch("exists");
         let target = dir.join("config.toml");
         let original =
@@ -640,8 +574,6 @@ mod tests {
 
     #[test]
     fn refuses_when_the_target_name_is_a_directory() {
-        // An occupied name is enough to refuse: writing would need the name to
-        // become a file.
         let dir = scratch("occupied");
         let target = dir.join("config.toml");
         fs::create_dir(&target).expect("creating the directory");

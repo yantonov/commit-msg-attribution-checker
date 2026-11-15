@@ -1,11 +1,7 @@
 //! Message parsing: a message file in, the values a pattern tests out.
 //!
-//! No matching happens here. The parse owns the two rules every target depends
-//! on — which lines are comments, and which lines carry a trailer — so the match
-//! engine tests values and never re-derives shape.
-//!
-//! Identity targets are not here either: their value comes from `git var`, not
-//! from the message file.
+//! No matching happens here: the parse owns which lines are comments and which
+//! carry a trailer, so the match engine tests values and never re-derives shape.
 
 use std::fmt;
 use std::fs;
@@ -15,69 +11,50 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// The trailer expression. Compiled once, because every line of every message
-/// is tested against it and the expression cannot vary.
+/// Compiled once, because every line of every message is tested against it.
 static TRAILER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.+)$").expect("the trailer expression compiles")
 });
 
-/// A trailer-shaped line: the key and the value of a line that matches
-/// [`TRAILER`].
+/// Both parts are stored as written, because a pattern may test the value's case,
+/// inner spacing or trailing spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trailer {
-    /// Stored as written. The comparison ignores case, so lowercasing the
-    /// stored text would throw away what the message says.
     pub key: String,
-    /// Stored as written after the separator run: the value's case, its inner
-    /// spacing and its trailing spaces all survive, because a pattern may test
-    /// any of them.
     pub value: String,
 }
 
 impl Trailer {
-    /// The key comparison is case-insensitive.
-    ///
-    /// A comparison instead of a lowercased copy, so a config key and the
-    /// message key are never rewritten on the way to a match.
+    /// A comparison rather than a lowercased copy, so neither key is rewritten on
+    /// the way to a match.
     pub fn key_is(&self, key: &str) -> bool {
         self.key.eq_ignore_ascii_case(key)
     }
 }
 
-/// One line of the file with its place in the file.
-///
 /// A comment line is kept in [`Message::lines`] rather than dropped, because a
-/// match is numbered by file line: dropping the line would leave a gap the
-/// report has to explain.
+/// match is numbered by file line: dropping the line would leave a gap the report
+/// has to explain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
-    /// 1-based and counts every line of the file, comment lines included.
     pub number: usize,
-    /// The line without its terminating `\n` and without one trailing `\r`.
     pub text: String,
-    /// Whether this line is dropped before matching.
     pub comment: bool,
-    /// `None` when the line has no trailer shape. Always `None` on a comment
-    /// line, because `#` cannot start a key.
+    /// Always `None` on a comment line, because `#` cannot start a key.
     pub trailer: Option<Trailer>,
 }
 
-/// A parsed message file.
-///
 /// The "claimed by a trailer pattern" state lives in the match engine, not here:
-/// trailer, line and subject patterns all run on one line in one pass, so the
-/// gate is a local flag in that pass and outlives nothing.
+/// every pattern runs on one line in one pass, so the gate is a local flag and
+/// outlives nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-    /// Every line of the file, comment lines included, in file order.
     pub lines: Vec<Line>,
 }
 
 impl Message {
-    /// Parse the bytes of a message file.
-    ///
-    /// `path` is carried only so the UTF-8 error names the file the user has
-    /// to fix.
+    /// `path` is carried only so the UTF-8 error names the file the user has to
+    /// fix.
     pub fn parse(bytes: &[u8], path: &Path) -> Result<Self, MessageError> {
         // Decoded whole rather than line by line: a file that is not UTF-8 is
         // unusable in full, so "line 7" would name a position in text the tool
@@ -92,8 +69,6 @@ impl Message {
         })
     }
 
-    /// Read and parse a message file, so the caller maps one error type for
-    /// both the read and the decode.
     pub fn read(path: &Path) -> Result<Self, MessageError> {
         let bytes = fs::read(path).map_err(|source| MessageError::Read {
             path: path.to_path_buf(),
@@ -102,21 +77,17 @@ impl Message {
         Self::parse(&bytes, path)
     }
 
-    /// The lines a `line` or `subject` pattern may test.
     pub fn lines_to_match(&self) -> impl Iterator<Item = &Line> {
         self.lines.iter().filter(|line| !line.comment)
     }
 
-    /// The value of the `subject` target: the first non-comment line.
-    ///
-    /// Literally the first non-comment line, not the first non-blank one. An
-    /// empty file, or one with only comments, has no subject.
+    /// Literally the first non-comment line, not the first non-blank one: an empty
+    /// file, or one with only comments, has no subject.
     pub fn subject(&self) -> Option<&Line> {
         self.lines_to_match().next()
     }
 }
 
-/// Split decoded text into lines.
 fn parse_lines(text: &str) -> Vec<Line> {
     // An empty file has no lines. Splitting first would report one empty line,
     // and an empty line is a value a `line` pattern may match.
@@ -124,8 +95,8 @@ fn parse_lines(text: &str) -> Vec<Line> {
         return Vec::new();
     }
 
-    // A trailing newline terminates the last line; it does not begin a new
-    // one. Without this, `a\n` would end in an empty line.
+    // A trailing newline terminates the last line; without this `a\n` would end
+    // in an empty line.
     let body = text.strip_suffix('\n').unwrap_or(text);
 
     body.split('\n')
@@ -139,8 +110,7 @@ fn parse_lines(text: &str) -> Vec<Line> {
                 number: index + 1,
                 text: line.to_owned(),
                 comment,
-                // No comment guard: `#` cannot start a key, so the expression
-                // already declines a comment line.
+                // No comment guard: `#` cannot start a key.
                 trailer: parse_trailer(line),
             }
         })
@@ -158,17 +128,16 @@ fn parse_trailer(line: &str) -> Option<Trailer> {
     let captures = TRAILER.captures(line)?;
     Some(Trailer {
         key: captures[1].to_owned(),
-        // The separator run is dropped only; trailing spaces stay in the value.
         value: captures[2].to_owned(),
     })
 }
 
-/// A message file that cannot be parsed. Every variant is an I/O error.
 #[derive(Debug)]
 pub enum MessageError {
-    /// The file could not be read: absent, a directory, or a permission error.
-    Read { path: PathBuf, source: io::Error },
-    /// The file was read but is not UTF-8, so no line can be tested.
+    Read {
+        path: PathBuf,
+        source: io::Error,
+    },
     NotUtf8 {
         path: PathBuf,
         source: std::string::FromUtf8Error,
@@ -176,7 +145,6 @@ pub enum MessageError {
 }
 
 impl MessageError {
-    /// Exit 2, so the hook and CI can tell an error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -202,7 +170,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// Parse bytes under a stand-in path, so a failure message is checkable.
     fn parsed(bytes: &[u8]) -> Message {
         Message::parse(bytes, Path::new("COMMIT_EDITMSG"))
             .unwrap_or_else(|err| panic!("expected a parse, got {err}"))
@@ -212,7 +179,7 @@ mod tests {
         parsed(text.as_bytes())
     }
 
-    /// The `(number, text)` pairs, so a test states line numbering directly.
+    /// A test states line numbering directly.
     fn numbered(message: &Message) -> Vec<(usize, &str)> {
         message
             .lines
@@ -231,8 +198,8 @@ mod tests {
 
     #[test]
     fn indented_hash_is_kept() {
-        // git's cleanup strips only a `#` in the first column, so
-        // this line is part of the message and must be matched.
+        // git's cleanup strips only a `#` in the first column, so this line is
+        // part of the message.
         let message = parsed_text("  # Co-authored-by: Claude <noreply@anthropic.com>\n");
 
         assert!(!message.lines[0].comment);
@@ -292,10 +259,8 @@ mod tests {
 
     #[test]
     fn trailer_parse_fails_without_a_key_and_separator() {
-        // A `None` here must not mean the line was dropped.
         for line in [
             "aider fix validation",
-            // A blank line is a line; an empty file has none.
             "\n",
             "Key:",
             "co_authored: x",
@@ -353,8 +318,8 @@ mod tests {
 
     #[test]
     fn a_comment_line_offers_no_trailer() {
-        // `#` cannot start a key, so the expression declines a comment line on
-        // its own.
+        // `#` cannot start a key, so the expression declines a comment line on its
+        // own.
         let message = parsed_text("# Co-authored-by: Claude <noreply@anthropic.com>\n");
 
         assert!(message.lines[0].comment);
@@ -475,7 +440,6 @@ mod tests {
 
     #[test]
     fn invalid_utf8_is_an_io_error_naming_the_file() {
-        // 0xff starts no UTF-8 sequence, so the whole file is unusable.
         let err = Message::parse(b"Subject\n\xff broken\n", Path::new("COMMIT_EDITMSG"))
             .expect_err("invalid UTF-8 is an error");
 
@@ -495,8 +459,6 @@ mod tests {
         assert!(err.to_string().contains("msg.txt"), "{err}");
     }
 
-    /// A scratch file under the system temp dir: no extra crate, and no test
-    /// touches the real message file of a repository.
     fn scratch(name: &str, bytes: &[u8]) -> PathBuf {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);

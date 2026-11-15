@@ -1,10 +1,9 @@
-//! The identity half of `verify` as the binary exposes it: the `--author`,
-//! `--committer` and `-v` flags are accepted, the skip note reaches stderr, and
-//! a missing `git` binary is exit 2.
+//! The identity half of `verify`: the `--author`, `--committer` and `-v` flags
+//! are accepted, the skip note reaches stderr, and a missing `git` binary is
+//! exit 2.
 //!
-//! Each test here asserts the identity half only, with a config that carries no
-//! pattern, so the report cannot decide the outcome. The report's own exit
-//! statuses are asserted in `tests/verify.rs`.
+//! The config carries no pattern, so the report cannot decide the outcome. The
+//! report's own exit statuses are asserted in `tests/verify.rs`.
 //! Each child gets `--config` and a scratch `XDG_CONFIG_HOME`/`HOME`, so no run
 //! reaches the machine's own config path.
 
@@ -125,8 +124,6 @@ fn the_identity_flags_are_accepted() {
         !stderr.contains("unexpected argument") && !stderr.contains("invalid"),
         "every declared flag parses: {stderr}"
     );
-    // Both flags answer for every target, so `-v` has nothing to report and the
-    // config has no pattern: this is the clean path.
     assert_eq!(output.status.code(), Some(0), "{stderr}");
     assert!(!stderr.contains("skipping"), "{stderr}");
     assert!(output.stdout.is_empty(), "stdout stays the report's alone");
@@ -134,8 +131,6 @@ fn the_identity_flags_are_accepted() {
 
 #[test]
 fn outside_a_repository_the_skip_is_reported_at_v() {
-    // The identity targets are skipped, and `-v` names them. The config carries
-    // no pattern, so the skip changes no outcome and the run is clean.
     require_git();
     let scratch = Scratch::new("skip");
     let message = scratch.message();
@@ -156,8 +151,6 @@ fn outside_a_repository_the_skip_is_reported_at_v() {
 
 #[test]
 fn without_v_the_skip_is_not_reported() {
-    // The note is a diagnostic the caller opts into, so the default run stays
-    // quiet about a skip that changes nothing.
     require_git();
     let scratch = Scratch::new("quiet");
     let message = scratch.message();
@@ -174,8 +167,6 @@ fn without_v_the_skip_is_not_reported() {
 
 #[test]
 fn inside_a_repository_with_a_committer_nothing_is_skipped() {
-    // The resolved case, through the binary: `git var` answers, so `-v` has
-    // nothing to report.
     require_git();
     let scratch = Scratch::new("in-repo");
     let message = scratch.message();
@@ -213,9 +204,9 @@ fn inside_a_repository_with_a_committer_nothing_is_skipped() {
 
 #[test]
 fn a_missing_git_binary_is_exit_2_and_not_a_skip() {
-    // The tool shells out, so no binary is an I/O error. An empty `PATH` is the
-    // only way to reach that from a test without uninstalling git; the message
-    // file and config are given, so the failure is git's.
+    // An empty `PATH` is the only way to reach a missing binary from a test
+    // without uninstalling git; the message file and config are given, so the
+    // failure is git's.
     let scratch = Scratch::new("missing-git");
     let message = scratch.message();
     let empty = scratch.join("empty-path");

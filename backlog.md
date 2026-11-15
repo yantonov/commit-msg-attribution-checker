@@ -1,4 +1,5 @@
 ## Active
+- [>] Cut comments that restate the code or a test, keeping only the why #x3op6c
 
 ## Closed
 - [x] App placeholder: cargo scaffold #app-placeholder

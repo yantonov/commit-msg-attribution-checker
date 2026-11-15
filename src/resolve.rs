@@ -1,7 +1,7 @@
 //! Config resolution: the lookup that decides which pattern list runs.
 //!
-//! The environment reaches this module only through [`Inputs`], so no test has
-//! to touch process globals and no result depends on the home directory of the
+//! The environment reaches this module only through [`Inputs`], so no test has to
+//! touch process globals and no result depends on the home directory of the
 //! machine that runs it.
 
 use std::fmt;
@@ -11,40 +11,33 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Config, ConfigError};
 
-/// Environment variable naming a config file.
 pub(crate) const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// The path below the config directory. Kept as one literal so the resolved
-/// path is exactly the published location.
+/// One literal, so the resolved path is exactly the published location.
 const LOCAL_PATH: &str = "commit-msg-attribution-checker/config.toml";
 
-/// Everything resolution reads from outside the process: the flag and the
-/// three environment inputs. Injected rather than read so that tests state
-/// their inputs instead of inheriting the machine's.
+/// Everything resolution reads from outside the process, injected rather than read
+/// so that tests state their inputs instead of inheriting the machine's.
 #[derive(Debug, Clone, Default)]
 pub struct Inputs {
-    /// `--config <path>`.
     pub flag: Option<PathBuf>,
-    /// `COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG`.
     pub env_var: Option<PathBuf>,
-    /// `XDG_CONFIG_HOME`, used verbatim when set.
+    /// Used verbatim when set.
     pub xdg_config_home: Option<PathBuf>,
     /// The home directory behind the `~/.config` fallback.
     pub home: Option<PathBuf>,
 }
 
 impl Inputs {
-    /// Read the real process environment.
-    ///
-    /// `dirs` supplies only the home directory. Its config-directory helper
+    /// `dirs` supplies only the home directory: its config-directory helper
     /// returns `%APPDATA%` on Windows, which contradicts the documented path, so
     /// the path is assembled here instead.
     pub fn from_env(flag: Option<PathBuf>) -> Self {
         Self {
             flag,
             env_var: std::env::var_os(ENV_CONFIG).map(PathBuf::from),
-            // An empty variable is unset for the XDG spec, so it must not
-            // produce a relative path silently rooted in the working directory.
+            // An empty variable is unset for the XDG spec, so it must not produce
+            // a relative path silently rooted in the working directory.
             xdg_config_home: std::env::var_os("XDG_CONFIG_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
@@ -53,17 +46,12 @@ impl Inputs {
     }
 }
 
-/// Which input supplied the pattern list, so `config show` can name it in the
-/// header comment.
+/// Which input supplied the pattern list, so `config show` can name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// A file named by `--config`.
     Flag(PathBuf),
-    /// A file named by `COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG`.
     EnvVar(PathBuf),
-    /// The file found at the default path.
     File(PathBuf),
-    /// No file applies, so the compiled-in list runs.
     BuiltInDefaults,
 }
 
@@ -78,24 +66,20 @@ impl fmt::Display for Source {
     }
 }
 
-/// The pattern list that `verify` will apply, with where it came from.
 #[derive(Debug)]
 pub struct Resolved {
     pub source: Source,
     pub config: Config,
 }
 
-/// A config that cannot be loaded. Every variant maps to exit status 2.
+/// Every variant exits 2, so the hook and CI can tell an error from a match.
 #[derive(Debug)]
 pub enum LoadError {
-    /// The file could not be read: absent, a directory, or a permission error.
     Read { path: PathBuf, source: io::Error },
-    /// The file was read but is not a usable config.
     Invalid { path: PathBuf, source: ConfigError },
 }
 
 impl LoadError {
-    /// Exit 2, so the hook and CI can tell an error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -110,8 +94,8 @@ impl fmt::Display for LoadError {
     }
 }
 
-/// The default config path, or `None` when the environment names neither
-/// `XDG_CONFIG_HOME` nor a home directory.
+/// `None` when the environment names neither `XDG_CONFIG_HOME` nor a home
+/// directory.
 pub fn default_path(inputs: &Inputs) -> Option<PathBuf> {
     let base = match &inputs.xdg_config_home {
         Some(dir) => dir.clone(),
@@ -120,13 +104,10 @@ pub fn default_path(inputs: &Inputs) -> Option<PathBuf> {
     Some(base.join(LOCAL_PATH))
 }
 
-/// The path named by the first of `--config`, the environment variable and the
-/// default path.
-///
-/// This is the path half of [`resolve`], for `config create`, which normally
-/// runs while the file does not exist yet. It cannot use [`resolve`]: there a
-/// missing file at an explicit path is an error, and a missing file at the
-/// default path selects the built-in list, so neither returns the path.
+/// The path half of [`resolve`], for `config create`, which normally runs while
+/// the file does not exist yet. It cannot use [`resolve`]: there a missing file at
+/// an explicit path is an error, and a missing file at the default path selects the
+/// built-in list, so neither returns the path.
 pub fn target_path(inputs: &Inputs) -> Option<PathBuf> {
     inputs
         .flag
@@ -135,15 +116,12 @@ pub fn target_path(inputs: &Inputs) -> Option<PathBuf> {
         .or_else(|| default_path(inputs))
 }
 
-/// Resolve and load the config.
+/// The first two inputs are explicit: a missing or malformed file there is an
+/// error, never a fallback to the defaults, because a user who named a path must
+/// not be checked against a list they did not choose.
 ///
-/// `--config`, then the environment variable, then the default path, then the
-/// built-in defaults. The first two are explicit: a missing or malformed file
-/// there is an error, never a fallback to the defaults, because a user who
-/// named a path must not be checked against a list they did not choose.
-///
-/// The defaults are a closure so the caller can build them only when the
-/// built-in step is reached, and so this module owns no pattern records.
+/// The defaults are a closure so the caller can build them only when the built-in
+/// step is reached, and so this module owns no pattern records.
 pub fn resolve(inputs: &Inputs, defaults: impl FnOnce() -> Config) -> Result<Resolved, LoadError> {
     if let Some(path) = &inputs.flag {
         return load(path, Source::Flag(path.clone()));
@@ -165,8 +143,8 @@ pub fn resolve(inputs: &Inputs, defaults: impl FnOnce() -> Config) -> Result<Res
                     config,
                 });
             }
-            // Step 3 is conditional on the file existing, so an absent file
-            // continues to the defaults; any other error is a real one.
+            // Conditional on the file existing, so an absent file continues to the
+            // defaults; any other error is a real one.
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(source) => return Err(LoadError::Read { path, source }),
         }
@@ -195,8 +173,7 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// A scratch directory under the system temp dir: no extra crate, and no
-    /// test reads or writes the real user profile.
+    /// No test reads or writes the real user profile.
     struct Scratch {
         path: PathBuf,
     }
@@ -211,7 +188,6 @@ mod tests {
             Self { path }
         }
 
-        /// Write a file below the scratch directory and return its path.
         fn write(&self, relative: &str, text: &str) -> PathBuf {
             let path = self.path.join(relative);
             if let Some(parent) = path.parent() {
@@ -221,7 +197,6 @@ mod tests {
             path
         }
 
-        /// Write a valid config at the default path below `base`.
         fn write_default(&self, base: &Path, id: &str) -> PathBuf {
             let path = base.join(LOCAL_PATH);
             if let Some(parent) = path.parent() {
@@ -252,8 +227,7 @@ mod tests {
         resolve(inputs, built_in)
     }
 
-    /// The loaded list as ids, so a test states which source won by naming the
-    /// patterns it wrote.
+    /// A test states which source won by naming the patterns it wrote.
     fn ids(resolved: &Resolved) -> Vec<String> {
         resolved
             .config
@@ -356,7 +330,6 @@ mod tests {
     fn a_file_replaces_the_defaults_instead_of_merging() {
         let scratch = Scratch::new();
         let xdg = scratch.path.join("xdg");
-        // The file is the complete list, so the defaults disappear.
         let path = scratch.write_default(&xdg, "only-this");
 
         let inputs = Inputs {
@@ -540,10 +513,9 @@ mod tests {
 
     #[test]
     fn the_source_never_calls_the_platform_config_helper() {
-        // The helper is not wrong everywhere, only on Windows, so the guard is
-        // on the code rather than on one platform's behaviour. Every mention
-        // allowed here is a comment, and the needle is assembled so that this
-        // test does not match itself.
+        // The helper is only wrong on Windows, not everywhere, so the guard is on
+        // the code. The needle is assembled so that this test does not match
+        // itself.
         let needle = concat!("config", "_dir");
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut scanned = 0;
@@ -615,8 +587,6 @@ mod tests {
         };
         assert_eq!(target_path(&default_only), Some(xdg.join(LOCAL_PATH)));
 
-        // Nothing names a path, so there is nowhere to write: `config create`
-        // reports that instead of inventing a location.
         assert_eq!(target_path(&Inputs::default()), None);
     }
 

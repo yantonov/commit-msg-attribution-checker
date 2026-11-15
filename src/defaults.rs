@@ -6,33 +6,28 @@
 //! hand-written copy of the patterns, or a TOML string literal, would let the
 //! printed file and the shipped patterns drift apart.
 
-// clippy runs with -D warnings.
 #![allow(dead_code)]
 
 use serde::Serialize;
 
 use crate::config::{Config, Target};
 
-/// Emitted as `version = 1`, so a created file matches the documented schema.
 const VERSION: u32 = 1;
 
-/// One default pattern: `id`, `key`, `regex`, `description`, plus the `target`.
 #[derive(Debug, Clone, Copy, Serialize)]
 struct DefaultPattern {
     id: &'static str,
     description: &'static str,
     target: Target,
-    /// Only trailer patterns carry a key, because the config model rejects a
-    /// key on any other target. Skipping `None` keeps every emitted record
-    /// loadable.
+    /// A key on any other target would be rejected on load, so `None` is
+    /// skipped to keep every emitted record loadable.
     #[serde(skip_serializing_if = "Option::is_none")]
     key: Option<&'static str>,
-    /// The regex source, not a compiled `Regex`: the config model compiles on
-    /// load, and the emitted file has to carry text a user can read and edit.
+    /// The source, not a compiled `Regex`: the emitted file has to carry text a
+    /// user can read and edit.
     regex: &'static str,
 }
 
-/// The document `config defaults` prints and `config create` writes.
 #[derive(Serialize)]
 struct DefaultsFile {
     version: u32,
@@ -40,8 +35,6 @@ struct DefaultsFile {
     pattern: &'static [DefaultPattern],
 }
 
-/// The registry, grouped so the emitted file can be compared against one block
-/// at a time.
 const DEFAULT_PATTERNS: &[DefaultPattern] = &[
     // Attribution trailers that name a known AI identity.
     DefaultPattern {
@@ -209,12 +202,6 @@ const DEFAULT_PATTERNS: &[DefaultPattern] = &[
     },
 ];
 
-/// The built-in patterns as TOML, byte for byte what `config defaults` prints
-/// and `config create` writes.
-///
-/// Serialization cannot fail here: the document is a fixed record list whose
-/// fields are strings, an integer and a unit enum, which TOML represents
-/// without loss.
 pub fn defaults_toml() -> String {
     toml::to_string(&DefaultsFile {
         version: VERSION,
@@ -223,11 +210,9 @@ pub fn defaults_toml() -> String {
     .expect("the default registry serializes to TOML")
 }
 
-/// The built-in patterns as the resolver's fallback.
-///
 /// Built by parsing the emitted TOML, so the running list and the file a user
-/// receives are the same records, and a record that would not survive the
-/// round trip fails here instead of on a user's machine.
+/// receives are the same records, and a record that would not survive the round
+/// trip fails here instead of on a user's machine.
 pub fn default_patterns() -> Config {
     Config::parse(&defaults_toml()).expect("the default registry round-trips through Config::parse")
 }
@@ -236,7 +221,6 @@ pub fn default_patterns() -> Config {
 mod tests {
     use super::*;
 
-    /// The id set, in registry order.
     const EXPECTED_IDS: &[&str] = &[
         "co-authored-by.claude",
         "co-authored-by.codex",
@@ -280,8 +264,6 @@ mod tests {
 
     #[test]
     fn registry_is_exactly_the_expected_id_set_in_order() {
-        // Exact equality rather than a subset check: an added or dropped
-        // pattern changes the shipped behaviour, so it must break this test.
         assert_eq!(DEFAULT_PATTERNS.len(), 22);
         assert_eq!(EXPECTED_IDS.len(), 22);
         assert_eq!(
@@ -298,8 +280,6 @@ mod tests {
 
     #[test]
     fn every_pattern_has_a_description() {
-        // The description prints in the rejection message, so an empty one
-        // leaves the user without a reason.
         for record in DEFAULT_PATTERNS {
             assert!(
                 !record.description.trim().is_empty(),
@@ -319,8 +299,6 @@ mod tests {
 
     #[test]
     fn free_form_footer_is_three_records() {
-        // One record per second signal, not one record for the phrase, so a
-        // report names why the line matched.
         let footer: Vec<&str> = DEFAULT_PATTERNS
             .iter()
             .map(|record| record.id)
@@ -372,9 +350,6 @@ mod tests {
 
     #[test]
     fn emitted_toml_round_trips_without_changing_a_field() {
-        // The emitted text is what a user edits, so a field mangled by
-        // serialization (backslashes, `(?i)`, brackets) would silently change
-        // matching. Compare every field against the record it came from.
         let text = defaults_toml();
         let config = Config::parse(&text)
             .unwrap_or_else(|err| panic!("emitted defaults load: {err}\n{text}"));
@@ -416,8 +391,6 @@ mod tests {
 
     #[test]
     fn every_trailer_pattern_has_a_key_and_no_other_pattern_does() {
-        // The config model enforces this pairing on load; asserting it here
-        // names the offending record instead of a parse error.
         for record in DEFAULT_PATTERNS {
             assert_eq!(
                 record.target == Target::Trailer,
@@ -430,8 +403,6 @@ mod tests {
 
     #[test]
     fn defaults_are_stable_across_builds() {
-        // `config create` followed by a second `config create` must find the
-        // same bytes, and a test fixture elsewhere compares against this text.
         assert_eq!(defaults_toml(), defaults_toml());
         assert_eq!(ids(&default_patterns()), ids(&default_patterns()));
     }

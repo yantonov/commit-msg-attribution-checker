@@ -89,8 +89,6 @@ fn main() -> ExitCode {
         } => commands::verify(
             &msg_file,
             cli.config,
-            // The program and the directory git runs in are inputs the command
-            // never reads itself, which is what makes them testable.
             &identity::Inputs::new(author.as_deref(), committer.as_deref()),
             verbose,
             json,

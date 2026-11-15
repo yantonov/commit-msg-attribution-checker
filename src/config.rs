@@ -1,12 +1,10 @@
 //! Typed representation of the config file.
 //!
-//! One load path: TOML text in, validated patterns with compiled regexes out.
 //! Nothing here reads a file or resolves a path, so the whole model is a pure
 //! function and no error can exit the process.
 
-// `ConfigError::exit_code` stays unreferenced until `verify` prints a config
-// error itself: every command that loads a config reaches it through
-// `LoadError`, which carries the status. clippy runs with -D warnings.
+// clippy runs with -D warnings, and `ConfigError::exit_code` is only reached
+// through `LoadError`, which carries the status.
 #![allow(dead_code)]
 
 use std::collections::HashSet;
@@ -15,11 +13,9 @@ use std::fmt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-/// The value a pattern is tested against.
-///
-/// `Serialize` exists for the default registry: it renders the same target
-/// names the file uses, so the emitted config and this model cannot spell a
-/// target differently.
+/// `Serialize` exists for the default registry: it renders the same target names
+/// the file uses, so the emitted config and this model cannot spell a target
+/// differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Target {
@@ -43,8 +39,6 @@ impl fmt::Display for Target {
     }
 }
 
-/// A validated pattern record with its regex already compiled, so the match
-/// engine never recompiles.
 #[derive(Debug)]
 pub struct Pattern {
     pub id: String,
@@ -54,19 +48,14 @@ pub struct Pattern {
     pub regex: Regex,
 }
 
-/// The complete pattern list from one config file. A user file replaces the
-/// defaults, it never merges with them.
+/// A user file replaces the defaults, it never merges with them.
 #[derive(Debug)]
 pub struct Config {
-    /// Informational in v1: kept so `config show` can print it, never used for
-    /// matching. Any TOML value is accepted.
     pub version: Option<toml::Value>,
     pub patterns: Vec<Pattern>,
 }
 
 impl Config {
-    /// Parse and validate config text.
-    ///
     /// Fails on the first violation in file order, so a user who fixes one
     /// problem sees the next on the following run rather than a wall of errors.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -77,8 +66,6 @@ impl Config {
         let mut seen_ids: HashSet<String> = HashSet::with_capacity(capacity);
 
         for pattern in raw.pattern {
-            // `id` is a stable identifier the tool reports, so a repeat makes a
-            // report ambiguous.
             if !seen_ids.insert(pattern.id.clone()) {
                 return Err(ConfigError::DuplicateId { id: pattern.id });
             }
@@ -116,15 +103,10 @@ impl Config {
         })
     }
 
-    /// The loaded config as TOML, for `config show`.
-    ///
-    /// Rendered from the loaded model, not from the file text: hand-edited
-    /// spacing, single quotes and comments do not survive, the records do. Field
-    /// order follows the schema example, so the output reads like the document a
-    /// user is expected to write.
-    ///
-    /// `version` is written only when the file carried one, because this
-    /// reports what is in effect.
+    /// Rendered from the loaded model rather than the file text: hand-edited
+    /// spacing, single quotes and comments do not survive, the records do.
+    /// `version` is written only when the file carried one, because this reports
+    /// what is in effect.
     pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
         let pattern: Vec<RenderedPattern<'_>> = self
             .patterns
@@ -133,9 +115,8 @@ impl Config {
                 id: &pattern.id,
                 description: &pattern.description,
                 target: pattern.target,
-                // Only trailer patterns carry a key, because this model rejects
-                // a key on any other target, so writing one would emit a
-                // document that `Config::parse` refuses.
+                // A key on any other target would emit a document that
+                // `Config::parse` refuses.
                 key: pattern.key.as_deref(),
                 regex: pattern.regex.as_str(),
             })
@@ -148,7 +129,6 @@ impl Config {
     }
 }
 
-/// The document `config show` prints for a loaded config.
 #[derive(Serialize)]
 struct RenderedFile<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -167,29 +147,18 @@ struct RenderedPattern<'a> {
     regex: &'a str,
 }
 
-/// A config file that cannot be used.
+/// Every variant exits 2, so the hook and CI can tell a config error from a
+/// match.
 #[derive(Debug)]
 pub enum ConfigError {
-    /// Not valid TOML, or a missing, unknown or wrongly typed field.
     Syntax(toml::de::Error),
-    DuplicateId {
-        id: String,
-    },
-    MissingKey {
-        id: String,
-    },
-    UnexpectedKey {
-        id: String,
-        target: Target,
-    },
-    InvalidRegex {
-        id: String,
-        source: regex::Error,
-    },
+    DuplicateId { id: String },
+    MissingKey { id: String },
+    UnexpectedKey { id: String, target: Target },
+    InvalidRegex { id: String, source: regex::Error },
 }
 
 impl ConfigError {
-    /// Exit 2, so the hook and CI can tell a config error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -223,8 +192,7 @@ impl From<toml::de::Error> for ConfigError {
     }
 }
 
-/// The file as written. `deny_unknown_fields` means a typo cannot silently
-/// disable a rule.
+/// `deny_unknown_fields` means a typo cannot silently disable a rule.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
@@ -543,8 +511,6 @@ regex = '\S'
 
     #[test]
     fn to_toml_round_trips_the_loaded_model() {
-        // `config show` prints this text, and the printed text must be a config
-        // the binary can apply, so every field has to survive the round trip.
         let config = Config::parse(VALID).expect("valid config");
         let text = config.to_toml().expect("the model serializes");
         let reloaded = Config::parse(&text).unwrap_or_else(|err| panic!("{err}\n{text}"));
@@ -593,8 +559,6 @@ regex = '\S'
 
     #[test]
     fn to_toml_omits_a_version_the_file_did_not_carry() {
-        // `version` is informational, so a file without one must not grow a
-        // `version = 1` in `config show`.
         let config = Config::parse(
             "[[pattern]]\nid = \"p\"\ndescription = \"d\"\ntarget = \"line\"\nregex = \"x\"\n",
         )
@@ -607,8 +571,6 @@ regex = '\S'
 
     #[test]
     fn to_toml_keeps_an_unusual_version_value() {
-        // The field is `toml::Value`, so a value this crate cannot name must
-        // still be reported rather than dropped or normalized.
         let config = Config::parse("version = [1, 2]\n").expect("version accepts any TOML value");
         let text = config.to_toml().expect("the model serializes");
         let reloaded = Config::parse(&text).unwrap_or_else(|err| panic!("{err}\n{text}"));
@@ -618,8 +580,6 @@ regex = '\S'
 
     #[test]
     fn to_toml_of_an_empty_pattern_list_is_a_loadable_document() {
-        // A file with no `[[pattern]]` entry disables all checking, so `config
-        // show` prints no table and the result still loads.
         let config = Config::parse("version = 1\n").expect("valid config");
         let text = config.to_toml().expect("the model serializes");
 

@@ -1,10 +1,8 @@
 //! `config create` contract: write the built-in config to the resolved path,
 //! create the parent directories, print the absolute path, and never overwrite.
 //!
-//! Every test spawns the real binary, because what the command promises is a
-//! file on disk, one line on stdout and an exit status. Each test names the
-//! target with `--config` or the environment variable, so no run reads or
-//! writes the machine's own config path.
+//! Each test names the target with `--config` or the environment variable, so no
+//! run reads or writes the machine's own config path.
 
 use std::env;
 use std::fs;
@@ -14,11 +12,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// A scratch directory under the system temp dir: no extra crate, and no test
-/// touches the real user profile.
+/// No test touches the real user profile.
 struct Scratch {
     path: PathBuf,
 }
@@ -175,8 +171,6 @@ fn the_written_file_loads_through_the_config_model() {
             .get("regex")
             .and_then(toml::Value::as_str)
             .unwrap_or_else(|| panic!("{id}: no regex"));
-        // An entry that does not compile would make `Config::parse` reject the
-        // file.
         regex::Regex::new(regex).unwrap_or_else(|err| panic!("{id}: {err}"));
         assert!(
             !pattern
@@ -204,7 +198,6 @@ fn a_second_run_exits_2_prints_the_path_and_leaves_the_file_identical() {
 
     let after = fs::read(&target).expect("the refuse path leaves the file");
     assert_eq!(before, after, "the file is byte-identical after a refusal");
-    // The complete default set, not a partial write from the second run.
     assert_eq!(
         after,
         stdout_of(&run(&["config", "defaults"], None)).into_bytes()
@@ -257,8 +250,7 @@ fn parent_directories_that_do_not_exist_are_created() {
 
 #[test]
 fn a_relative_config_path_prints_an_absolute_path() {
-    // Resolved against the working directory this test sets, not the test
-    // runner's.
+    // Resolved against the working directory this test sets, not the runner's.
     let scratch = Scratch::new();
     let relative = Path::new("nested/config.toml");
     let expected = absolute(&scratch.path.join(relative));
@@ -292,7 +284,6 @@ fn the_environment_variable_supplies_the_target() {
 
 #[test]
 fn the_flag_wins_over_the_environment_variable() {
-    // An explicit flag cannot be redirected by the environment.
     let scratch = Scratch::new();
     let flag = scratch.target("from-flag.toml");
     let env_target = scratch.target("from-env.toml");
@@ -312,7 +303,6 @@ fn the_flag_wins_over_the_environment_variable() {
 
 #[test]
 fn a_created_file_matches_config_defaults_byte_for_byte() {
-    // The two commands share one serializer, so their bytes cannot diverge.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     created_path(&run(
@@ -341,7 +331,6 @@ fn a_created_file_matches_config_defaults_byte_for_byte() {
 
 #[test]
 fn the_created_file_is_not_empty_and_ends_with_a_newline() {
-    // A truncated file would also be smaller than the printed document.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     created_path(&run(

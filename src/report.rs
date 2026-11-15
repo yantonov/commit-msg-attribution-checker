@@ -1,29 +1,21 @@
 //! The `verify` report: the recorded matches in, the block out.
 //!
 //! [`render`] answers with `None` for an empty list, so "a clean message writes
-//! nothing" is a property of the return type rather than a branch the caller
-//! has to remember. The whole block is one string: the caller writes it and
-//! decides no formatting, which is also why `-v` cannot change stdout.
+//! nothing" is a property of the return type rather than a branch the caller has
+//! to remember.
 //!
-//! Each piece of the wording appears exactly once here: the header, the position
-//! of a match, the stanza shape, and the singular of the closing count.
-//!
-//! [`render_json`] is the same matches for a CI consumer. It is hand-written
-//! because the crate set is fixed at five and `serde_json` is not one of them:
-//! five flat fields plus one integer need no serializer, and the escaping is
-//! pinned by the tests below.
+//! [`render_json`] is hand-written because the crate set is fixed at five and
+//! `serde_json` is not one of them: five flat fields plus one integer need no
+//! serializer.
 
 use crate::config::Target;
 use crate::engine::Match;
 
-/// The line that opens a report. It carries the tool's full name, because a
-/// hook log shows this text.
+/// The tool's full name, because a hook log shows this text.
 const HEADER: &str = "commit-msg-attribution-checker: attribution detected";
 
-/// The closing line: the count, then the verdict.
-///
 /// The plural is the documented form and does not spell the singular; `1 match.`
-/// is chosen for grammar. Built here so a change to either form is one edit.
+/// is chosen for grammar.
 fn closing(count: usize) -> String {
     match count {
         1 => "1 match. Commit rejected.".to_owned(),
@@ -31,7 +23,6 @@ fn closing(count: usize) -> String {
     }
 }
 
-/// The block for one run, or `None` when there is nothing to report.
 pub fn render(matches: &[Match]) -> Option<String> {
     if matches.is_empty() {
         return None;
@@ -51,28 +42,11 @@ pub fn render(matches: &[Match]) -> Option<String> {
     Some(block)
 }
 
-/// The `--json` document: the matches as one compact JSON object.
+/// The divergence from the silent human path is deliberate: an empty list is
+/// `{"matches":[]}`, so a CI job can tell "the tool ran and found nothing" from
+/// "the tool did not run".
 ///
-/// Always a document, unlike [`render`]: an empty list is `{"matches":[]}`, so a
-/// CI job can tell "the tool ran and found nothing" from "the tool did not run".
-/// That divergence from the silent human path is deliberate, and it is why this
-/// function returns `String` rather than `Option`.
-///
-/// The shape:
-///
-/// - one top-level object, so the document can gain a key without breaking a
-///   consumer that reads `matches`;
-/// - exactly five keys per match, in a fixed order: `id`, `description`,
-///   `target`, `value`, `line`;
-/// - `line` is `null` for an identity match, and the key stays present so a
-///   consumer can rely on a stable set;
-/// - no `trailer_key`: the position text of the human block is presentation, and
-///   `target` already names the target a consumer branches on;
-/// - compact, one line, because a log or a pipe reads a machine document and the
-///   human block is what a person reads.
-///
-/// The trailing newline is part of the document's text rather than of the JSON,
-/// so the last line of a log is not left unterminated.
+/// No `trailer_key`: `target` already names the target a consumer branches on.
 pub fn render_json(matches: &[Match]) -> String {
     let mut document = String::from("{\"matches\":[");
     for (index, found) in matches.iter().enumerate() {
@@ -85,8 +59,8 @@ pub fn render_json(matches: &[Match]) -> String {
         document.push_str(",\"description\":");
         push_json_string(&mut document, &found.description);
         document.push_str(",\"target\":");
-        // `Display` is the lowercase name, so the JSON target and the config's
-        // `target` field cannot be spelled differently.
+        // `Display` is the lowercase name, so this cannot disagree with the
+        // config's `target` field.
         push_json_string(&mut document, &found.target.to_string());
         document.push_str(",\"value\":");
         push_json_string(&mut document, &found.value);
@@ -101,13 +75,10 @@ pub fn render_json(matches: &[Match]) -> String {
     document
 }
 
-/// Append one JSON string literal, escaped as JSON requires.
-///
-/// A value can be a whole message line or a regex's subject text, so it is not
-/// restricted to what the shipped patterns happen to contain today: the two
-/// mandatory escapes and every control character below 0x20 are handled. `DEL`
-/// needs no escape in JSON and other non-ASCII text may appear raw, because the
-/// document is written as UTF-8.
+/// A value can be a whole message line, so it is not restricted to what the
+/// shipped patterns happen to contain: every control character below 0x20 is
+/// escaped. `DEL` needs no escape in JSON and non-ASCII text may appear raw,
+/// because the document is written as UTF-8.
 fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
     for character in value.chars() {
@@ -119,8 +90,7 @@ fn push_json_string(out: &mut String, value: &str) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            // The remaining control characters have no short form, so JSON
-            // spells them as a four-digit code point.
+            // No short form, so JSON spells these as a four-digit code point.
             character if (character as u32) < 0x20 => {
                 out.push_str(&format!("\\u{:04x}", character as u32));
             }
@@ -130,14 +100,12 @@ fn push_json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
-/// Where a match applies, in the parentheses of its stanza.
-///
 /// A message match prints `line N` first, then the target alongside the one word
-/// the target adds: the trailer key for a trailer match, and the target's own
-/// name otherwise.
+/// the target adds: the trailer key for a trailer match, and the target's own name
+/// otherwise.
 ///
-/// An identity match has no message line, so it prints the bare target, `author`
-/// or `committer`, and no parenthesised position is invented.
+/// An identity match has no message line, so it prints the bare target and no
+/// parenthesised position is invented.
 fn position(found: &Match) -> String {
     let Some(line) = found.line else {
         return found.target.to_string();
@@ -145,8 +113,6 @@ fn position(found: &Match) -> String {
 
     let detail = match (&found.target, &found.trailer_key) {
         (Target::Trailer, Some(key)) => format!("trailer {key}"),
-        // The engine records a trailer match with its key, so this arm only
-        // keeps the function total; the target name is still the true word.
         _ => found.target.to_string(),
     };
     format!("line {line}, {detail}")
@@ -178,8 +144,8 @@ mod tests {
         }
     }
 
-    /// The two records of the block, built by hand so this test states the
-    /// expected bytes instead of deriving them from the engine.
+    /// Built by hand so the test states the expected bytes instead of deriving
+    /// them from the engine.
     fn example() -> Vec<Match> {
         vec![
             found(
@@ -203,8 +169,6 @@ mod tests {
 
     #[test]
     fn the_block_is_the_documented_one() {
-        // Character for character: header, blank line, a stanza per match, a
-        // blank line before the closing line.
         let expected = "\
 commit-msg-attribution-checker: attribution detected
 
@@ -224,8 +188,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn the_engine_over_the_same_message_produces_that_block() {
-        // The block above, but reached through matching, so the line numbers and
-        // the field order are not the test's own.
         let message = Message::parse(
             b"Subject line\n\nBody\n\
               Co-authored-by: Claude <noreply@anthropic.com>\n\
@@ -241,7 +203,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn a_clean_message_renders_nothing_at_all() {
-        // Not even a newline. `None` is what keeps the caller from writing one.
         assert_eq!(render(&[]), None);
     }
 
@@ -257,8 +218,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn a_subject_match_is_positioned_by_line_and_target() {
-        // The target `subject` is only shown in its trailer form, so the same
-        // shape applies with the target's own word.
         let block = render(&[found(
             "aider.subject",
             "Aider subject prefix",
@@ -295,8 +254,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn an_identity_match_prints_the_bare_target() {
-        // An identity is commit metadata, so there is no line to report and no
-        // placeholder number is invented.
         for (target, name) in [(Target::Author, "author"), (Target::Committer, "committer")] {
             let block = render(&[found(
                 "aider.author-name",
@@ -330,8 +287,6 @@ commit-msg-attribution-checker: attribution detected
 
         let block = render(&matches).expect("three matches report");
 
-        // A stanza's first line is indented two spaces, so the shallower indent
-        // counts stanzas.
         let stanzas = block
             .lines()
             .filter(|line| line.starts_with("  ") && !line.starts_with("    "))
@@ -342,8 +297,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn the_json_document_is_one_object_per_match_with_five_keys() {
-        // Key order is fixed, and it is stable because this test states the
-        // bytes rather than reading them back.
         let expected = "{\"matches\":[\
             {\"id\":\"co-authored-by.claude\",\
             \"description\":\"Co-authored-by trailer naming Claude\",\
@@ -362,15 +315,11 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn an_empty_match_list_is_a_document_that_is_not_nothing() {
-        // The one deliberate divergence from the human path: a CI consumer must
-        // be able to read "ran, found nothing".
         assert_eq!(render_json(&[]), "{\"matches\":[]}\n");
     }
 
     #[test]
     fn an_identity_match_keeps_the_line_key_and_nulls_it() {
-        // An identity has no message line. A present line stays a JSON number,
-        // and the absent one is `null`, not a missing key or a 0.
         let document = render_json(&[
             found("a", "d", Target::Author, "A (aider)", None, None),
             found("b", "d", Target::Subject, "aider: x", Some(1), None),
@@ -382,8 +331,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn a_trailer_key_is_not_a_json_field() {
-        // Only five fields: a machine consumer branches on `id`, not on the
-        // presentation word the block prints.
         let document = render_json(&example());
 
         assert!(!document.contains("trailer_key"), "{document}");
@@ -395,9 +342,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn a_string_value_is_escaped_as_json_requires() {
-        // A value can be a whole message line, so the emitter cannot assume the
-        // shipped patterns' character set. This covers the two mandatory escapes,
-        // every short form, and a bare C0 character.
         let document = render_json(&[found(
             "escapes",
             "Escapes",
@@ -411,8 +355,6 @@ commit-msg-attribution-checker: attribution detected
             document.contains("\"value\":\"a\\\"b\\\\c\\nd\\re\\tf\\bg\\fh\\u0001i\""),
             "{document}"
         );
-        // The raw control characters must not survive into the document, or a
-        // consumer's parser would read a broken string.
         assert!(
             document.chars().all(|c| !c.is_control() || c == '\n'),
             "{document:?}"
@@ -421,8 +363,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn the_keys_of_a_user_config_are_escaped_too() {
-        // `id` and `description` come from a user's config file, so they need
-        // the same treatment as `value`.
         let document = render_json(&[found(
             "id\"with\\escapes",
             "line\nbreak",
@@ -444,8 +384,6 @@ commit-msg-attribution-checker: attribution detected
 
     #[test]
     fn a_non_ascii_value_is_emitted_raw() {
-        // UTF-8 is valid JSON text, so the emoji marker needs no escape and stays
-        // readable in a log.
         let document = render_json(&[found(
             "emoji",
             "Emoji",

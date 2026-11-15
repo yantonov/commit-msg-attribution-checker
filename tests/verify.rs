@@ -4,11 +4,8 @@
 //!
 //! Every test spawns the real binary in a scratch directory, with
 //! `XDG_CONFIG_HOME`/`HOME` pointed at that directory and the config override
-//! removed. A test that is about a shipped pattern passes no `--config`, so the
-//! built-in defaults apply; the tests that are about resolution pass `--config`
-//! or the variable. No run reaches the machine's own config path. Identity comes
-//! from `--author`/`--committer` except in the tests about the repository probe,
-//! so no test depends on the git config of the machine it runs on.
+//! removed. No run reaches the machine's own config path, and identity comes from
+//! `--author`/`--committer` except in the tests about the repository probe.
 
 use std::env;
 use std::fs;
@@ -18,11 +15,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// The two flags that make the identity independent of the machine, so a test
-/// asserts the message half only.
+/// So a test asserts the message half only.
 const HUMAN_IDENT: &[&str] = &[
     "--author",
     "Ada Lovelace <ada@example.com>",
@@ -30,8 +25,7 @@ const HUMAN_IDENT: &[&str] = &[
     "Ada Lovelace <ada@example.com>",
 ];
 
-/// A scratch directory under the system temp dir: no extra crate, and no test
-/// touches the real user profile.
+/// No test touches the real user profile.
 struct Scratch {
     path: PathBuf,
 }
@@ -53,7 +47,6 @@ impl Scratch {
         self.path.join(relative)
     }
 
-    /// A message file with these bytes, minus a name collision.
     fn message(&self, sender: &str, bytes: &str) -> PathBuf {
         let path = self.join(&format!("msg-{sender}.txt"));
         fs::write(&path, bytes).expect("writing the message file");
@@ -104,8 +97,7 @@ fn args(message: &Path, extra: &[&str]) -> Vec<String> {
 
 fn run_verify(scratch: &Scratch, message: &Path, extra: &[&str]) -> Output {
     // No `--config`: the scratch `XDG_CONFIG_HOME` holds no file, so the built-in
-    // defaults apply. A user file would replace them, and a test about a pattern
-    // needs the registry that ships it.
+    // defaults apply. A test about a pattern needs the registry that ships it.
     let owned = args(message, extra);
     let borrowed: Vec<&str> = owned.iter().map(String::as_str).collect();
     run(&scratch.path, scratch, &borrowed, None, None)
@@ -119,7 +111,7 @@ fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).expect("stderr is utf-8")
 }
 
-/// Assert a clean run: exit 0 and not one byte on stdout.
+/// Exit 0 and not one byte on stdout.
 fn assert_clean(output: &Output) {
     let notes = stderr(output);
     assert_eq!(output.status.code(), Some(0), "stderr: {notes}");
@@ -392,7 +384,6 @@ fn outside_a_repository_a_clean_message_exits_0() {
     let scratch = outside_a_repository("outside-clean");
     let message = scratch.message("outside-clean", "Add the parser\n\nBody\n");
 
-    // No identity flags: this is the run that must not fail outside a repo.
     assert_clean(&run_verify(&scratch, &message, &[]));
 }
 
@@ -489,7 +480,6 @@ fn a_missing_message_file_is_exit_2_and_names_the_path() {
 
 #[test]
 fn a_config_error_is_exit_2_and_outranks_the_identity() {
-    // The message and the flags are fine, so the only failure is the config.
     let scratch = Scratch::new("bad-config");
     let message = scratch.message("bad-config", "Add the parser\n");
     let config = scratch.join("broken.toml");
@@ -514,8 +504,8 @@ fn a_config_error_is_exit_2_and_outranks_the_identity() {
 
 #[test]
 fn a_broken_config_and_a_missing_message_name_the_message_first() {
-    // The pinned order: a bad message path is the most common user error and a
-    // file read is cheap, so the message is reported even when both are wrong.
+    // The message is reported even when the config is also wrong, because a bad
+    // path is the most common user error.
     let scratch = Scratch::new("both-broken");
     let absent = scratch.join("does-not-exist.txt");
     let config = scratch.join("broken.toml");
@@ -545,8 +535,6 @@ fn a_broken_config_and_a_missing_message_name_the_message_first() {
 
 #[test]
 fn an_unreadable_message_file_is_exit_2() {
-    // A directory is read-able as a path but not as a message, so this is the
-    // I/O error a permission problem would also produce.
     let scratch = Scratch::new("unreadable");
     let dir = scratch.join("a-directory");
     fs::create_dir_all(&dir).expect("creating the directory");
@@ -572,8 +560,6 @@ fn json_body(output: &Output) -> String {
     body.to_owned()
 }
 
-/// Assert the one match-document shape a match must have: a top-level object,
-/// one entry, and the five keys of a match, in a fixed order.
 fn assert_one_match_document(document: &str) {
     assert!(
         document.starts_with("{\"matches\":["),
@@ -605,8 +591,6 @@ fn assert_one_match_document(document: &str) {
 
 #[test]
 fn json_writes_the_match_as_a_document_and_exits_1() {
-    // `--json` writes the matches as JSON. This is the flag that used to be
-    // refused, so the test is the same fixture with the new outcome.
     let scratch = Scratch::new("json");
     let message = scratch.message(
         "json",
@@ -676,7 +660,6 @@ fn json_reports_one_object_per_match() {
             "{id}: {document}"
         );
     }
-    // The message line numbers, so the document is the report and not a summary.
     for line in ["\"line\":3}", "\"line\":4}", "\"line\":5}"] {
         assert!(document.contains(line), "{line}: {document}");
     }
@@ -684,7 +667,6 @@ fn json_reports_one_object_per_match() {
 
 #[test]
 fn json_and_the_human_block_agree_on_the_exit_status() {
-    // The exit codes do not change. Both formats over the same bytes.
     let scratch = Scratch::new("json-status");
     let ident = [
         "--author",
@@ -718,9 +700,8 @@ fn json_and_the_human_block_agree_on_the_exit_status() {
 
 #[test]
 fn json_of_a_clean_message_is_an_empty_document_and_exits_0() {
-    // The deliberate divergence from the human path, which writes nothing at
-    // all: an empty `matches` array is how a CI consumer tells "found nothing"
-    // from "did not run".
+    // An empty `matches` array is how a CI consumer tells "found nothing" from
+    // "did not run".
     let scratch = Scratch::new("json-clean");
     let message = scratch.message("json-clean", "Add the parser\n\nBody\n");
 
@@ -736,8 +717,7 @@ fn json_of_a_clean_message_is_an_empty_document_and_exits_0() {
 
 #[test]
 fn json_v_keeps_the_skip_notes_off_stdout() {
-    // Every diagnostic goes to stderr, so `-v` cannot corrupt the document a
-    // consumer parses.
+    // `-v` cannot corrupt the document a consumer parses.
     let scratch = outside_a_repository("json-verbose");
     let message = scratch.message(
         "json-verbose",
@@ -806,8 +786,6 @@ fn json_writes_nothing_to_stdout_when_the_config_is_broken() {
 
 #[test]
 fn json_of_an_identity_match_carries_a_null_line() {
-    // An identity has no message line, and the key stays present so a consumer
-    // can rely on a stable set.
     let scratch = Scratch::new("json-identity");
     let message = scratch.message("json-identity", "Add the parser\n");
 
@@ -831,11 +809,9 @@ fn json_of_an_identity_match_carries_a_null_line() {
 
 #[test]
 fn json_escapes_a_value_that_carries_json_metacharacters() {
-    // A whole line is a value, so a quote or a backslash in the message reaches
-    // the emitter. The document must stay parseable: the raw characters never
-    // appear inside a string.
+    // A quote or a backslash in the message reaches the emitter, and the raw
+    // characters must never appear inside a string.
     let scratch = Scratch::new("json-escapes");
-    // The line names Claude, so `free-form-footer.tool` reports it whole.
     let message = scratch.message(
         "json-escapes",
         "Add the parser\n\nGenerated with Claude \"quoted\" \\ backslash\n",
@@ -849,16 +825,13 @@ fn json_escapes_a_value_that_carries_json_metacharacters() {
         document.contains("\"value\":\"Generated with Claude \\\"quoted\\\" \\\\ backslash\""),
         "{document}"
     );
-    // Exact for this fixture: the document holds no raw quote inside a value, and
-    // the counts of the escaped forms are what the input had.
     assert_eq!(document.matches("\\\"").count(), 2, "{document}");
     assert_eq!(document.matches("\\\\").count(), 1, "{document}");
 }
 
 #[test]
 fn the_environment_variable_config_is_used() {
-    // No `--config`, so the environment variable decides, and a list with one
-    // pattern lets Claude through.
+    // A list with one pattern lets Claude through, so the variable decided.
     let scratch = Scratch::new("env-config");
     let message = scratch.message(
         "env-config",
@@ -881,10 +854,6 @@ fn the_environment_variable_config_is_used() {
 
 #[test]
 fn the_defaults_apply_when_no_config_file_exists() {
-    // The path every test above takes: `XDG_CONFIG_HOME` points at an empty
-    // scratch directory, so no file can be found and the shipped patterns
-    // decide. This is what makes the tests above independent of the machine's
-    // own config.
     let scratch = Scratch::new("defaults");
     let message = scratch.message(
         "defaults",
@@ -905,9 +874,8 @@ fn the_defaults_apply_when_no_config_file_exists() {
 
 #[test]
 fn a_config_flag_list_is_the_whole_list() {
-    // The file replaces the shipped patterns. A one-pattern file that says
-    // nothing about Claude therefore lets the trailer through, which is also how
-    // a test knows `--config` reached the command.
+    // A one-pattern file that says nothing about Claude lets the trailer through,
+    // which is also how a test knows `--config` reached the command.
     let scratch = Scratch::new("flag-config");
     let message = scratch.message(
         "flag-config",
@@ -931,8 +899,6 @@ fn a_config_flag_list_is_the_whole_list() {
 
 #[test]
 fn the_author_flag_is_what_the_author_target_tests() {
-    // The flag overrides `git var`. Running inside the scratch dir with both
-    // flags means no git call happens at all.
     let scratch = Scratch::new("author-flag");
     let message = scratch.message("author-flag", "Add the parser\n");
 

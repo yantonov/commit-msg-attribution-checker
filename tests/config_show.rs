@@ -2,10 +2,9 @@
 //! comment naming the source, exit 0, and exit 2 with the reason on stderr for
 //! every load failure.
 //!
-//! Every test spawns the real binary, because what the command promises is the
-//! bytes of the document `verify` will apply. Each child is given `--config` or
-//! the environment variable, and its `XDG_CONFIG_HOME` and `HOME` point at a
-//! scratch directory, so no run can reach the machine's own config path.
+//! Each child is given `--config` or the environment variable, and its
+//! `XDG_CONFIG_HOME` and `HOME` point at a scratch directory, so no run can reach
+//! the machine's own config path.
 
 use std::env;
 use std::fs;
@@ -15,12 +14,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// The default path below a config base. The suffix is one literal, matching how
-/// the binary joins it, so the test compares against the same spelling the
-/// header prints.
+/// The same literal the binary joins, so the test compares against the spelling
+/// the header prints.
 fn default_path(base: &Path) -> PathBuf {
     base.join("commit-msg-attribution-checker/config.toml")
 }
@@ -70,9 +67,8 @@ impl Drop for Scratch {
     }
 }
 
-/// Run the binary in the scratch directory with the isolation a test needs: no
-/// inherited config override, and a private config base, so the default path can
-/// only find a file the test wrote.
+/// No inherited config override and a private config base, so the default path
+/// can only find a file the test wrote.
 fn run(scratch: &Scratch, args: &[&str], env_config: Option<&Path>) -> Output {
     let mut command = Command::new(BIN);
     command.args(args);
@@ -80,8 +76,6 @@ fn run(scratch: &Scratch, args: &[&str], env_config: Option<&Path>) -> Output {
         Some(value) => command.env(ENV_CONFIG, value),
         None => command.env_remove(ENV_CONFIG),
     };
-    // Both are set: `XDG_CONFIG_HOME` is what resolution reads first, and
-    // `HOME` is the fallback if that variable is ever dropped on the way.
     command.env("XDG_CONFIG_HOME", scratch.target("xdg"));
     command.env("HOME", scratch.target("home"));
     command.output().expect("running the binary")
@@ -148,8 +142,6 @@ fn parse(text: &str) -> Vec<Emitted> {
             .as_array()
             .unwrap_or_else(|| panic!("pattern is an array of tables: {value}"))
             .clone(),
-        // A document with no `[[pattern]]` entry has no `pattern` key at all,
-        // which is a valid config.
         None => Vec::new(),
     };
 
@@ -266,7 +258,6 @@ fn the_flag_wins_over_the_environment_variable() {
 
 #[test]
 fn the_file_at_the_default_path_is_printed_with_its_path() {
-    // No flag and no variable, so the default path decides.
     let scratch = Scratch::new();
     let config = default_path(&scratch.target("xdg"));
     fs::create_dir_all(config.parent().unwrap()).expect("creating the parent directory");
@@ -280,8 +271,6 @@ fn the_file_at_the_default_path_is_printed_with_its_path() {
 
 #[test]
 fn with_no_user_config_the_defaults_apply_and_say_so() {
-    // The scratch `XDG_CONFIG_HOME` is empty, so no user file exists and the
-    // built-in defaults apply.
     let scratch = Scratch::new();
     assert!(!scratch.target("xdg").exists());
 
@@ -299,8 +288,6 @@ fn with_no_user_config_the_defaults_apply_and_say_so() {
 
 #[test]
 fn a_hand_edited_file_is_re_serialized_and_parses_back() {
-    // The body is the loaded model, not a copy of the file text, and the printed
-    // document is still a config.
     let scratch = Scratch::new();
     let config = scratch.write("odd.toml", ODD_CONFIG);
 
@@ -311,8 +298,6 @@ fn a_hand_edited_file_is_re_serialized_and_parses_back() {
     ));
     let printed = body(&text);
 
-    // Loads back through the binary's own model: the config crate is a
-    // dependency of this test binary too.
     let document: toml::Value =
         toml::from_str(&printed).unwrap_or_else(|err| panic!("{err}\n{printed}"));
     assert!(
@@ -327,7 +312,6 @@ fn a_hand_edited_file_is_re_serialized_and_parses_back() {
     assert_eq!(patterns[0].regex, "^aider");
     assert_eq!(patterns[1].key.as_deref(), Some("assisted-by"));
 
-    // The canonical spelling, not the file's: `id` first, then `description`.
     let first = &printed[printed.find("[[pattern]]").expect("a pattern table")..];
     let id = first.find("id = ").expect("id is emitted");
     let description = first
@@ -339,9 +323,8 @@ fn a_hand_edited_file_is_re_serialized_and_parses_back() {
         !printed.contains('#'),
         "comments are not carried over: {printed}"
     );
-    // Single-quoted values come back double-quoted, because the body is the
-    // model re-serialized rather than the file text (one emitted regex keeps a
-    // literal `'\S'`; that is a value, not quoting).
+    // The body is the model re-serialized rather than the file text. One emitted
+    // regex keeps a literal `'\S'`; that is a value, not quoting.
     for quoted in ["'^aider'", "'subject'", "'odd.one'"] {
         assert!(!printed.contains(quoted), "{quoted} survived: {printed}");
     }
@@ -349,8 +332,6 @@ fn a_hand_edited_file_is_re_serialized_and_parses_back() {
 
 #[test]
 fn a_file_with_no_pattern_prints_the_header_only_and_parses() {
-    // No `[[pattern]]` entry is a valid file that disables all checking, so the
-    // output must say nothing about patterns and still load.
     let scratch = Scratch::new();
     let config = scratch.write(
         "empty.toml",
@@ -369,8 +350,6 @@ fn a_file_with_no_pattern_prints_the_header_only_and_parses() {
     assert!(printed.contains("version = 1"), "{printed}");
     assert!(parse(&printed).is_empty());
 
-    // The binary itself accepts the printed document, which is the contract:
-    // what `show` writes must be loadable by a later run.
     let printed_file = scratch.write("printed.toml", &text);
     let again = stdout_of(&run(
         &scratch,
@@ -382,7 +361,6 @@ fn a_file_with_no_pattern_prints_the_header_only_and_parses() {
 
 #[test]
 fn a_missing_explicit_config_is_exit_2_with_the_path_on_stderr() {
-    // A named path never falls back to the defaults.
     let scratch = Scratch::new();
     let absent = scratch.target("absent.toml");
 
@@ -431,8 +409,6 @@ fn a_malformed_config_is_exit_2_and_names_the_reason() {
 
 #[test]
 fn a_malformed_file_at_the_default_path_is_exit_2() {
-    // The default path is read, so a broken file there is an error rather than a
-    // silent fallback to the defaults.
     let scratch = Scratch::new();
     let path = default_path(&scratch.target("xdg"));
     fs::create_dir_all(path.parent().unwrap()).expect("creating the parent directory");

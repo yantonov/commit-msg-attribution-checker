@@ -3,15 +3,12 @@
 //! Each test creates a throwaway repository under the system temp dir, writes
 //! the hook script the README documents into that repository's
 //! `.git/hooks/commit-msg`, and drives real `git commit` calls. Nothing here
-//! reads or writes the developer's own `~/.gitconfig` or
-//! `~/.config/commit-msg-attribution-checker/config.toml`: the child
+//! reads or writes the developer's own `~/.gitconfig` or config file: the child
 //! environment points `HOME` and `XDG_CONFIG_HOME` into the scratch directory,
 //! `GIT_CONFIG_GLOBAL` at a scratch file that holds only `user.name` and
 //! `user.email`, sets `GIT_CONFIG_NOSYSTEM`, and removes the config override.
 //!
-//! The hook runs `verify` with no `--config`, so resolution falls through to the
-//! built-in defaults: the scratch `XDG_CONFIG_HOME` holds no file. Identity
-//! targets resolve from the scratch `GIT_CONFIG_GLOBAL`, which is why the
+//! Identity resolves from the scratch `GIT_CONFIG_GLOBAL`, which is why the
 //! repository needs no `-c` flags on the commits it makes.
 
 mod support;
@@ -26,29 +23,22 @@ use support::{hook_script, shell_command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// The command word the documented snippet carries: the binary by name, as a
-/// user who put it on `PATH` would write it.
+/// The binary by name, as a user who put it on `PATH` would write it.
 const SPEC_COMMAND: &str = "commit-msg-attribution-checker";
 
-/// The documented install snippet, byte for byte, including the trailing
-/// newline.
 const SPEC_SNIPPET: &str = "#!/bin/sh\nexec commit-msg-attribution-checker verify \"$1\"\n";
 
-/// The message the hook must reject: a Claude trailer after one line of subject,
-/// so the trailer is line 3.
+/// A Claude trailer after one line of subject, so the trailer is line 3.
 const ATTRIBUTED: &str = "Add the parser\n\nCo-authored-by: Claude <noreply@anthropic.com>\n";
 
-/// The message the hook must accept: no marker for any shipped pattern.
+/// No marker for any shipped pattern.
 const CLEAN: &str = "Add the parser\n\nBody\n";
 
-/// The pattern a blocked commit's report has to name.
 const CLAUDE_PATTERN: &str = "co-authored-by.claude";
 
-/// A scratch directory under the system temp dir: no extra crate, and no test
-/// touches the real user profile.
+/// No test touches the real user profile.
 struct Scratch {
     path: PathBuf,
 }
@@ -87,9 +77,8 @@ impl Repo {
         let dir = scratch.join("repo");
         fs::create_dir_all(&dir).expect("creating the repository directory");
 
-        // The identity comes from here, so the assertion never depends on the
-        // developer's `~/.gitconfig`: `GIT_CONFIG_GLOBAL` below points at this
-        // file and `GIT_CONFIG_NOSYSTEM` drops the machine-wide one.
+        // `GIT_CONFIG_GLOBAL` below points at this file and
+        // `GIT_CONFIG_NOSYSTEM` drops the machine-wide one.
         fs::write(
             scratch.join("gitconfig"),
             "[user]\n\tname = Ada Lovelace\n\temail = ada@example.com\n",
@@ -129,8 +118,6 @@ impl Repo {
         self.dir.join(".git").join("hooks").join("commit-msg")
     }
 
-    /// Run git inside the repository. The hook inherits this environment, which
-    /// is why it sees the scratch `HOME` and `XDG_CONFIG_HOME` too.
     fn git(&self, args: &[&str]) -> Output {
         let mut command = Command::new("git");
         command.args(args).current_dir(&self.dir);
@@ -138,8 +125,6 @@ impl Repo {
         command.output().expect("running git")
     }
 
-    /// Run the binary under the same isolation the hook gets, for a verdict on a
-    /// message the test wants to compare with what git recorded.
     fn verify(&self, message: &Path) -> Output {
         let mut command = Command::new(BIN);
         command.arg("verify").arg(message).current_dir(&self.dir);
@@ -147,8 +132,6 @@ impl Repo {
         command.output().expect("running the binary")
     }
 
-    /// Stage one file, so `git commit` has something to record and reaches the
-    /// `commit-msg` hook.
     fn stage(&self, name: &str) {
         fs::write(self.dir.join(name), "content\n").expect("writing the staged file");
         let added = self.git(&["add", name]);
@@ -161,8 +144,6 @@ impl Repo {
         path
     }
 
-    /// `git commit -F <message>` plus extra flags, so no test needs an editor
-    /// and the hook sees the fixture's bytes.
     fn commit(&self, message: &Path, extra: &[&str]) -> Output {
         let message = message.display().to_string();
         let mut args = vec!["commit", "--quiet", "-F", message.as_str()];
@@ -179,15 +160,15 @@ impl Repo {
     }
 }
 
-/// The environment every child gets: git, the hook it runs, and `verify` all
-/// see the same isolated world.
+/// The environment every child gets: git, the hook it runs, and `verify` all see
+/// the same isolated world.
 ///
-/// `HOME` and `XDG_CONFIG_HOME` point into the scratch directory, so the hook's
-/// `verify` — which passes no `--config` — finds no file at the default path and
-/// the built-in defaults apply. `GIT_CONFIG_GLOBAL` is the scratch identity file
-/// and `GIT_CONFIG_NOSYSTEM` drops the machine-wide one, so `git var` resolves the same thing for every run and the developer's own
-/// config is never read. The config override is removed for the same reason:
-/// an inherited value would decide the outcome instead of the defaults.
+/// The hook's `verify` passes no `--config`, so `HOME` and `XDG_CONFIG_HOME`
+/// pointing into the scratch directory mean it finds no file at the default path
+/// and the built-in defaults apply. `GIT_CONFIG_GLOBAL` is the scratch identity
+/// file and `GIT_CONFIG_NOSYSTEM` drops the machine-wide one, so `git var`
+/// resolves the same thing for every run. The config override is removed for the
+/// same reason: an inherited value would decide the outcome instead.
 fn isolate(command: &mut Command, scratch: &Scratch) {
     command
         .env("HOME", scratch.join("home"))
@@ -195,8 +176,6 @@ fn isolate(command: &mut Command, scratch: &Scratch) {
         .env("GIT_CONFIG_GLOBAL", scratch.join("gitconfig"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove(ENV_CONFIG);
-    // A repository or identity forced by the surrounding shell would move the
-    // commit, or the value an identity target tests, out of the scratch repo.
     for name in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -238,9 +217,6 @@ fn git_output(output: &Output) -> String {
     )
 }
 
-/// Fail loudly, with the reason, when git cannot run a `sh` hook here.
-///
-/// A missing git is reported here rather than as an unexplained commit failure.
 /// There is no `#[ignore]` and no skip: a silent pass would claim the hook works
 /// without evidence. When the hook script itself cannot be started the commit
 /// succeeds and the assertion in the test below fails with git's own diagnostic
@@ -254,9 +230,8 @@ fn require_git() {
         ),
         Err(err) => panic!("these hook tests need a git binary on PATH: {err}"),
     }
-    // The shebang is /bin/sh, so a POSIX host must have it. Git for Windows runs
-    // the same script through the `sh` that ships with git, which this probe
-    // cannot name portably; the commit below is the evidence there.
+    // Git for Windows runs the same script through the `sh` that ships with git,
+    // which this probe cannot name portably; the commit below is the evidence.
     #[cfg(unix)]
     {
         let sh = Command::new("sh").arg("-c").arg("exit 0").output();
@@ -299,8 +274,6 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
         !blocked.status.success(),
         "the hook must abort the commit: {shown}"
     );
-    // The block is the hook's doing and not an unrelated git failure: git shows
-    // the hook's own report, ids and all.
     assert!(
         shown.contains("commit-msg-attribution-checker: attribution detected"),
         "the hook's report reaches the user: {shown}"
@@ -308,9 +281,8 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
     assert!(shown.contains(CLAUDE_PATTERN), "{shown}");
     assert!(shown.contains("1 match. Commit rejected."), "{shown}");
 
-    // The tool runs before git writes the object, so the rejected attempt
-    // leaves an unborn branch. The exit statuses are the assertion; the output
-    // text of a failed `git log` is not part of the contract.
+    // The tool runs before git writes the object, so the rejected attempt leaves
+    // an unborn branch.
     assert!(
         !repo.head().status.success(),
         "a rejected commit must leave no HEAD: {}",
@@ -322,8 +294,6 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
         git_output(&repo.log())
     );
 
-    // The same hook lets a clean message through, so the rejection above is the
-    // message's and not a hook that fails on everything.
     let clean = repo.commit(&repo.message("clean", CLEAN), &[]);
     assert!(
         clean.status.success(),
@@ -332,9 +302,6 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
     );
     assert!(repo.head().status.success());
 
-    // `--no-verify` skips the hook. The same message and the same hook now
-    // commit, which is the soft gate the tool admits to. The clean commit
-    // consumed the staged file, so this one stages its own.
     repo.stage("b.txt");
     let bypassed = repo.commit(&attributed, &["--no-verify"]);
     assert!(
@@ -348,8 +315,6 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
         git_output(&bypassed)
     );
 
-    // Two commits landed - the clean one and the bypassed one. The rejected
-    // attempt is not a third, which is the "no commit object" claim.
     let count = repo.git(&["rev-list", "--count", "HEAD"]);
     assert_eq!(
         git_output(&count).trim(),
@@ -359,8 +324,8 @@ fn a_hook_blocks_an_attribution_commit_and_leaves_no_commit_object() {
     );
 }
 
-// The known gap, asserted rather than assumed: the hook is installed and
-// demonstrably live, and `--no-verify` still commits the message it rejects.
+// The known gap, asserted rather than assumed: `--no-verify` still commits the
+// message the hook rejects.
 #[test]
 fn the_hook_does_not_fire_for_git_commit_no_verify() {
     require_git();
@@ -368,8 +333,7 @@ fn the_hook_does_not_fire_for_git_commit_no_verify() {
     repo.stage("a.txt");
     let attributed = repo.message("attributed", ATTRIBUTED);
 
-    // Liveness first: without the flag the same hook and message are refused, so
-    // a success below can only mean the hook was not run.
+    // Liveness first: without the flag the same hook and message are refused.
     let refused = repo.commit(&attributed, &[]);
     assert!(
         !refused.status.success(),
@@ -384,8 +348,8 @@ fn the_hook_does_not_fire_for_git_commit_no_verify() {
         git_output(&bypassed)
     );
 
-    // The gap is real, not a tolerance: `verify` rejects exactly the bytes git
-    // recorded, so the repository now holds a commit the tool would refuse.
+    // Not a tolerance: `verify` rejects exactly the bytes git recorded, so the
+    // repository now holds a commit the tool would refuse.
     let stored = repo.git(&["log", "-1", "--format=%B"]);
     assert!(
         stored.status.success(),
@@ -409,10 +373,9 @@ fn the_hook_does_not_fire_for_git_commit_no_verify() {
     );
 }
 
-// The documented snippet and the installed one, reconciled: the README carries
-// the documented text verbatim, the template reproduces it, and the installed
-// script is that text with the command replaced by the quoted absolute binary
-// path.
+// The README carries the documented text verbatim, the template reproduces it,
+// and the installed script is that text with the command replaced by the quoted
+// absolute binary path.
 #[test]
 fn the_readme_documents_the_installed_snippet() {
     let readme_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
@@ -436,8 +399,7 @@ fn the_readme_documents_the_installed_snippet() {
         "the installed script is the documented snippet with the command replaced"
     );
 
-    // What the repository actually holds, so the claim covers the file on disk
-    // and not only the value the helper returned.
+    // The file on disk, not only the value the helper returned.
     let repo = Repo::new("snippet");
     let on_disk = fs::read_to_string(repo.hook_path()).expect("the hook exists");
     assert_eq!(

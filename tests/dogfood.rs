@@ -1,18 +1,15 @@
-//! Dogfooding: this repository's own commit prose, replayed through `verify`
-//! with the built-in defaults.
+//! Dogfooding: this repository's own commit prose, replayed through `verify` with
+//! the built-in defaults.
 //!
-//! The point is false positives, not acceptance criteria. This project's
-//! messages name Claude, Codex, Cursor and Amp while discussing the pattern
-//! list, so a footer pattern that fires on prose would block the repo's own
-//! commits. The historical messages are embedded below rather than read from
-//! `git log`, so a rewritten history cannot quietly remove the evidence and a
-//! fresh clone still runs the same fixtures.
+//! The point is false positives, not acceptance criteria. This project's messages
+//! name Claude, Codex, Cursor and Amp while discussing the pattern list, so a
+//! footer pattern that fires on prose would block the repo's own commits. The
+//! historical messages are embedded below rather than read from `git log`, so a
+//! rewritten history cannot quietly remove the evidence and a fresh clone still
+//! runs the same fixtures.
 //!
-//! Each fixture is written to a scratch file and checked with no `--config` and
-//! an `XDG_CONFIG_HOME` inside the scratch directory, so the shipped defaults
-//! apply and the developer's own config file cannot decide the result. Identity
-//! comes from the flags, so the machine's git config cannot fire an identity
-//! pattern either.
+//! Identity comes from the flags, so the machine's git config cannot fire an
+//! identity pattern either.
 
 mod support;
 
@@ -26,11 +23,9 @@ use support::{hook_script, shell_command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// A plain human identity, so the `author` and `committer` targets cannot match
-/// and the message is the only thing under test.
+/// So the `author` and `committer` targets cannot match.
 const HUMAN_IDENT: &[&str] = &[
     "--author",
     "Ada Lovelace <ada@example.com>",
@@ -38,9 +33,8 @@ const HUMAN_IDENT: &[&str] = &[
     "Ada Lovelace <ada@example.com>",
 ];
 
-/// Commit `9267cc651c18903b6591e2697e04c3e72881b86b`, "Add v1 specification for
-/// the checker", as git stored it (`git cat-file commit`, message part). The
-/// spec commit the ticket names as the first dogfood fixture.
+/// Commit `9267cc651c18903b6591e2697e04c3e72881b86b`, as git stored it
+/// (`git cat-file commit`, message part).
 const SPEC_COMMIT: &str = "\
 Add v1 specification for the checker
 
@@ -49,10 +43,9 @@ Defines the verify and config commands, the config resolution order, the
 acceptance criteria.
 ";
 
-/// Commit `495e3673cdd5c41373d5c6d0a28846061373fea8`, "Add backlog: 15 tickets
-/// from the v1 spec". The backlog commit the ticket names as the second
-/// fixture; its subject carries a colon-number prefix, which is trailer-shaped
-/// but claimed by no configured trailer pattern.
+/// Commit `495e3673cdd5c41373d5c6d0a28846061373fea8`. Its subject carries a
+/// colon-number prefix, which is trailer-shaped but claimed by no configured
+/// trailer pattern.
 const BACKLOG_COMMIT: &str = "\
 Add backlog: 15 tickets from the v1 spec
 
@@ -61,8 +54,7 @@ first, the agent harness second, then config, parsing, and matching, and
 finally the verify command with its hook integration.
 ";
 
-/// A message that is legitimate prose for this project: the body states what
-/// the spec table says, naming the tools it lists, which is not a footer.
+/// The body names the tools the spec table lists, which is not a footer.
 const PROSE_NAMING_TOOLS: &str = "\
 Renumber the pattern tables
 
@@ -70,9 +62,8 @@ The spec names Claude and Codex in the §4.1 table and the research doc lists
 Cursor and Amp. Renumbering leaves the ids alone, so the matching is unchanged.
 ";
 
-/// A plural that is not a tool name. The second line is footer-shaped on
-/// purpose, so it is the word boundaries that keep `cursors` from matching
-/// `cursor`, not the shape of the sentence.
+/// The second line is footer-shaped on purpose, so it is the word boundaries that
+/// keep `cursors` from matching `cursor`, not the shape of the sentence.
 const PROSE_PLURALS: &str = "\
 Cope with amp in the parser
 
@@ -80,8 +71,7 @@ The parser holds two cursors, and a body line that says amp is prose.
 Made with cursors, which is not the tool the registry names.
 ";
 
-/// Prose that quotes the footer rules: the clean example lines appear inside a
-/// sentence, not at the start of a line.
+/// The clean example lines appear inside a sentence, not at a line start.
 const PROSE_FOOTER_RULES: &str = "\
 Pin the footer rules in the spec
 
@@ -89,8 +79,7 @@ A line such as generated with an unknown tool stays clean, because the phrase
 alone is not a marker. The spec keeps that gap on purpose.
 ";
 
-/// Prose that quotes an indented trailer, which has no trailer shape and no
-/// shipped pattern claims.
+/// An indented trailer has no trailer shape, so no shipped pattern claims it.
 const PROSE_INDENTED_TRAILER: &str = "\
 Explain why an indented trailer is clean
 
@@ -98,8 +87,8 @@ Explain why an indented trailer is clean
 expression gives it no trailer shape.
 ";
 
-/// Prose about the provenance key names, which are trailer keys and only match
-/// when the message carries the trailer.
+/// Provenance keys are trailer keys, so they only match when the message carries
+/// the trailer.
 const PROSE_PROVENANCE_KEYS: &str = "\
 Document the provenance keys
 
@@ -129,36 +118,30 @@ const LEGITIMATE: &[(&str, &str)] = &[
     ("project-subtask-trailer", PROJECT_SUBTASK_TRAILER),
 ];
 
-/// A real attribution footer, to prove the checks below are not passing because
-/// `verify` has stopped matching anything.
+/// Proves the checks below are not passing because `verify` stopped matching.
 const ATTRIBUTED: &str = "Add the parser\n\nGenerated with Claude Code\n";
 
-/// The pattern the positive control must name.
 const FOOTER_PATTERN: &str = "free-form-footer.tool";
 
-/// A line shaped like a denial. A footer needs a second signal and a known tool
-/// or model is one, so a line that starts with `Written by` and names a tool
-/// matches by construction; the phrase alone does not. Pinned below as the
-/// documented trade-off, not as a defect of this build.
+/// A footer needs a second signal and a known tool is one, so a line that starts
+/// with `Written by` and names a tool matches by construction; the phrase alone
+/// does not. Pinned below as the documented trade-off, not as a defect.
 const DENIAL_SENTENCE: &str = "\
 Fix the build
 
 Written by hand, with no Copilot involved.
 ";
 
-/// A URL is the third second signal, so a build note that carries one at the
-/// start of a line matches whatever tool it names.
+/// A URL is the third second signal, so this matches whatever tool it names.
 const BUILD_NOTE_WITH_URL: &str = "\
 Fix the build
 
 Made by Nix, per https://nixos.org/manual.
 ";
 
-// The pattern the sentences above report.
 const FOOTER_TOOL_PATTERN: &str = "free-form-footer.tool";
 
-/// A scratch directory under the system temp dir: no extra crate, and no test
-/// touches the real user profile.
+/// No test touches the real user profile.
 struct Scratch {
     path: PathBuf,
 }
@@ -193,9 +176,8 @@ impl Drop for Scratch {
     }
 }
 
-/// The environment every child gets: the config base points into the scratch
-/// directory and the override is removed, so resolution can only reach the
-/// built-in defaults.
+/// The config base points into the scratch directory and the override is
+/// removed, so resolution can only reach the built-in defaults.
 fn isolate(command: &mut Command, scratch: &Scratch) {
     command
         .env("HOME", scratch.join("home"))
@@ -209,8 +191,8 @@ fn verify(scratch: &Scratch, message: &Path) -> Output {
         .arg("verify")
         .arg(message)
         .args(HUMAN_IDENT)
-        // Outside this repository on purpose: no identity target then depends
-        // on the checkout the suite runs in.
+        // Outside this repository on purpose, so no identity target depends on the
+        // checkout the suite runs in.
         .current_dir(&scratch.path);
     isolate(&mut command, scratch);
     command.output().expect("running the binary")
@@ -220,8 +202,7 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-// The messages this project writes name tools in prose, and every one of them
-// is clean.
+// The messages this project writes name tools in prose, and every one is clean.
 #[test]
 fn this_repository_s_messages_and_prose_are_clean() {
     let scratch = Scratch::new("legitimate");
@@ -243,9 +224,8 @@ fn this_repository_s_messages_and_prose_are_clean() {
     }
 }
 
-// The same binary and the same config reject a footer that names a tool, so the
-// clean verdicts above are a decision about these messages and not a check that
-// has stopped matching.
+// The same binary and config reject a footer that names a tool, so the clean
+// verdicts above are a decision about these messages, not a dead check.
 #[test]
 fn the_probes_are_checked_against_the_live_pattern_list() {
     let scratch = Scratch::new("control");
@@ -276,8 +256,8 @@ fn installed_hook() -> Option<PathBuf> {
     hook.is_file().then_some(hook)
 }
 
-// Against the real checkout: the installed hook is byte for byte what the
-// README snippet becomes when the built binary is substituted.
+// The installed hook is byte for byte what the README snippet becomes when the
+// built binary is substituted.
 #[test]
 fn the_installed_hook_is_the_documented_snippet() {
     let Some(hook) = installed_hook() else {
@@ -293,9 +273,8 @@ fn the_installed_hook_is_the_documented_snippet() {
     );
 }
 
-// The installed hook, run the way git runs it, on the fixtures above. This is
-// the dogfood claim itself: the checkout's own gate accepts this project's
-// commit prose.
+// The dogfood claim itself: the checkout's own gate accepts this project's commit
+// prose.
 #[test]
 fn the_installed_hook_accepts_this_repository_s_messages() {
     let Some(_hook) = installed_hook() else {
@@ -310,9 +289,9 @@ fn the_installed_hook_accepts_this_repository_s_messages() {
 
     for (name, text) in LEGITIMATE {
         let message = scratch.message(name, text);
-        // `git hook run` starts the script with the `sh` git itself ships, so
-        // the check does not depend on the host having one on PATH. The hook
-        // passes the message path as `$1`, which is the argument after `--`.
+        // `git hook run` starts the script with the `sh` git ships, so the check
+        // does not depend on the host having one on PATH. The hook takes the
+        // message path as `$1`, the argument after `--`.
         let mut command = Command::new("git");
         command
             .args(["hook", "run", "commit-msg", "--"])
@@ -334,9 +313,9 @@ fn the_installed_hook_accepts_this_repository_s_messages() {
 }
 
 // The documented over-match, pinned so a future edit to the footer patterns has
-// to change this test on purpose. A line that begins with an attribution verb
-// and names a tool matches even when the sentence denies it, because the second
-// signal alone decides; the rules say nothing about negation. Weakening it is a
+// to change this test on purpose. A line that begins with an attribution verb and
+// names a tool matches even when the sentence denies it, because the second signal
+// alone decides; the rules say nothing about negation. Weakening it is a
 // pattern-set change, not a fix in the engine.
 #[test]
 fn a_denial_sentence_matches_on_its_second_signal() {
