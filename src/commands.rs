@@ -1,4 +1,4 @@
-//! Command implementations (spec §6).
+//! Command implementations.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -12,23 +12,17 @@ use crate::message::Message;
 use crate::report;
 use crate::resolve::{self, Inputs};
 
-/// Prefix on every diagnostic, so a hook log names the tool (spec §6).
+/// Prefix on every diagnostic, so a hook log names the tool.
 const NAME: &str = "commit-msg-attribution-checker";
 
-/// `verify <msg-file>`: check one message file (spec §5.4, §6).
+/// `verify <msg-file>`: check one message file.
 ///
-/// Exit status is 0 for a clean message, 1 for a match and 2 for an error;
-/// nothing else leaves this function. `--json` changes the format of the report
-/// and nothing else: the same message yields the same status either way, which
-/// is what spec §5.4's "Exit codes do not change" means.
+/// `--json` changes the format of the report and nothing else, so the same
+/// message yields the same exit status either way.
 ///
 /// The three inputs are read in the order the user can fix them: the message
-/// file, then the config, then the identity. A bad message path is the most
-/// common user error and a file read is cheap, so checking it before the config
-/// means a mistyped path is reported as a mistyped path even when the config is
-/// also broken. The message is then read exactly once: [`Message`] owns the
-/// parsed file and the identity resolution touches no file, so no second read
-/// can disagree with the first.
+/// file, then the config, then the identity. A file read is cheap, so a mistyped
+/// path is reported as a mistyped path even when the config is also broken.
 pub fn verify(
     msg_file: &Path,
     config_flag: Option<PathBuf>,
@@ -36,8 +30,6 @@ pub fn verify(
     verbose: bool,
     json: bool,
 ) -> ExitCode {
-    // spec §6: an unreadable message is an I/O error, and the message names the
-    // path because that is what the user has to correct.
     let message = match Message::read(msg_file) {
         Ok(message) => message,
         Err(error) => {
@@ -62,19 +54,17 @@ pub fn verify(
         }
     };
 
-    // spec §5.2: the skip is a note, not silence and not a failure. stderr is
-    // where every diagnostic goes, so `-v` leaves stdout byte-identical.
+    // A skip is a note, not a failure, and it goes to stderr so `-v` leaves
+    // stdout byte-identical.
     if verbose {
         for note in skip_notes(&identity) {
             eprintln!("{note}");
         }
     }
 
-    // spec §5.4: a clean message writes nothing at all on the human path, which
-    // is what the renderer's `None` says. The JSON path writes `{"matches":[]}`
-    // instead, because a CI consumer must tell an empty result from a silent
-    // failure. Every error above already returned before this point, so neither
-    // format can put a partial document on stdout.
+    // A clean message writes nothing on the human path, but the JSON path writes
+    // `{"matches":[]}`: a CI consumer must tell an empty result from a silent
+    // failure.
     let matches = engine::run(&resolved.config, &message, Some(&identity));
     let report = if json {
         report::render_json(&matches)
@@ -84,9 +74,8 @@ pub fn verify(
         };
         block
     };
-    // spec §6: 1 means attribution was found. It is read off the matches rather
-    // than off the format, which is the whole point of the flag not changing the
-    // status: an empty JSON document exits 0 like the silent human path.
+    // Read off the matches, not off the format, so an empty JSON document exits 0
+    // like the silent human path.
     let status = if matches.is_empty() { 0 } else { 1 };
 
     let mut stdout = io::stdout().lock();
@@ -96,9 +85,8 @@ pub fn verify(
     {
         Ok(()) => ExitCode::from(status),
         Err(err) => {
-            // The report did not reach the caller, so it must not be read as a
-            // rejection the caller can act on: the write failure is an I/O
-            // error of spec §6, and the hook keeps stderr instead of a block.
+            // A report that never reached the caller must not be read as a
+            // rejection it can act on, so this is an error and not a block.
             eprintln!("{NAME}: verify: writing to stdout: {err}");
             ExitCode::from(2)
         }
@@ -107,10 +95,8 @@ pub fn verify(
 
 /// The `-v` notes for each identity target that contributed no value.
 ///
-/// Pure, so the criterion 12 decision — a skip prints a note and changes no
-/// outcome — is testable without a binary or a repository. stderr is where the
-/// caller writes them, like every other diagnostic (spec §6), so `verify`'s
-/// stdout stays the report and only the report.
+/// Pure, so the decision that a skip changes no outcome is testable without a
+/// binary or a repository.
 fn skip_notes(identity: &Identity) -> Vec<String> {
     let mut notes = Vec::new();
     for (target, value) in [
@@ -128,19 +114,17 @@ fn skip_notes(identity: &Identity) -> Vec<String> {
 
 /// `config defaults`: write the built-in config as TOML to stdout.
 ///
-/// The bytes come from [`defaults_toml`] untouched, because spec §10 makes that
-/// one serializer the source of both this output and the file `config create`
-/// writes; formatting anything here would let the two diverge.
+/// The bytes come from [`defaults_toml`] untouched: it is also what `config
+/// create` writes, so formatting anything here would let the two diverge.
 ///
-/// The user config is deliberately not resolved (spec §6): this command answers
-/// what the binary ships, so a missing or broken `--config` path must not
-/// change it.
+/// The user config is deliberately not resolved: this command answers what the
+/// binary ships, so a missing or broken `--config` path must not change it.
 pub fn config_defaults() -> ExitCode {
     let mut stdout = io::stdout().lock();
     match write_defaults(&mut stdout) {
         Ok(()) => ExitCode::SUCCESS,
         // `write_all` rather than `print!` so a broken pipe or a full disk
-        // arrives here as an error instead of a panic; spec §6 makes it exit 2.
+        // arrives here as an error instead of a panic.
         Err(err) => {
             eprintln!("commit-msg-attribution-checker: config defaults: writing to stdout: {err}");
             ExitCode::from(2)
@@ -156,19 +140,18 @@ fn write_defaults(out: &mut impl Write) -> io::Result<()> {
 }
 
 /// `config show`: write the effective config to stdout, with a header comment
-/// naming the source (spec §6).
+/// naming the source.
 ///
 /// The body is the loaded [`Config`](crate::config::Config) re-serialized, not
 /// the file text: a hand-edited file keeps its unreadable formatting in the
 /// file, and the command exists to show what `verify` will apply.
 ///
-/// Every load failure is exit 2 with the reason on stderr (spec §3.2, §6). The
-/// message is printed once: [`LoadError`](crate::resolve::LoadError) already
-/// names the path.
+/// Every load failure is exit 2 with the reason on stderr. The message is
+/// printed once: [`LoadError`](crate::resolve::LoadError) already names the path.
 pub fn config_show(flag: Option<PathBuf>) -> ExitCode {
     let inputs = Inputs::from_env(flag);
-    // `default_patterns` is the resolver's step 4, so the fallback list shown
-    // here is the shipped one (spec §3.2).
+    // `default_patterns` is the resolver's fallback step, so the list shown here
+    // is the shipped one.
     let resolved = match resolve::resolve(&inputs, default_patterns) {
         Ok(resolved) => resolved,
         Err(error) => {
@@ -209,12 +192,12 @@ fn document(resolved: &resolve::Resolved) -> Result<String, toml::ser::Error> {
 }
 
 /// `config create`: write the built-in config to the resolved path and print
-/// that path (spec §6).
+/// that path.
 ///
 /// The bytes are [`defaults_toml`]'s, untouched, so the created file is what
-/// `config defaults` prints (spec §10). The path comes from the resolution
-/// order of spec §3.2, so `--config` and the environment variable decide where
-/// the file goes and no run depends on the machine's home directory.
+/// `config defaults` prints. The path comes from the resolution order, so
+/// `--config` and the environment variable decide where the file goes and no
+/// run depends on the machine's home directory.
 pub fn config_create(flag: Option<PathBuf>) -> ExitCode {
     let inputs = Inputs::from_env(flag);
     let path = match create(&inputs) {
@@ -241,13 +224,13 @@ pub fn config_create(flag: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// Why `config create` refused. Every variant is exit 2 (spec §6).
+/// Why `config create` refused. Every variant is exit 2.
 #[derive(Debug)]
 enum CreateError {
     /// Neither `--config`, nor the environment variable, nor the default path
     /// names a file, so there is nowhere to write.
     NoPath,
-    /// The target exists. spec §6: the file is left byte-identical.
+    /// The target exists, and it is left byte-identical.
     Exists { path: PathBuf },
     /// Creating a directory, writing the temporary file, or claiming the target
     /// name failed.
@@ -278,10 +261,10 @@ impl std::fmt::Display for CreateError {
 /// to refuse: the target is checked first, then the directories, then the file.
 fn create(inputs: &Inputs) -> Result<PathBuf, CreateError> {
     let path = resolve::target_path(inputs).ok_or(CreateError::NoPath)?;
-    // spec §6 prints the absolute path; a relative `--config` is resolved
-    // against the working directory. `std::path::absolute` is used rather than
-    // `canonicalize` because the file does not exist yet, and because it must
-    // not rewrite the path through symbolic links the user did not name.
+    // The absolute path, because a relative `--config` is resolved against the
+    // working directory. `std::path::absolute` rather than `canonicalize`: the
+    // file does not exist yet, and the path must not be rewritten through
+    // symbolic links the user did not name.
     let path = std::path::absolute(&path).map_err(|source| CreateError::Io {
         path: path.clone(),
         source,
@@ -303,7 +286,7 @@ fn create(inputs: &Inputs) -> Result<PathBuf, CreateError> {
 
 /// The fast refusal, which also keeps `create` from calling `create_dir_all`
 /// for a user who already has a config. The publish below is what actually
-/// enforces spec §6, including against a concurrent run.
+/// guarantees no overwrite, including against a concurrent run.
 ///
 /// `symlink_metadata` rather than `exists`, so a dangling symbolic link counts
 /// as occupied: writing through it would put the file outside the named path.
@@ -327,12 +310,10 @@ fn check_absent(path: &Path) -> Result<(), CreateError> {
 /// that dies mid-write leaves the target absent, never half-written: the bytes
 /// become visible only when the whole file exists under the temp name.
 ///
-/// This is the temp-file-and-rename shape the ticket asks for, with the publish
-/// step done as a hard link. That is a deliberate deviation: `fs::rename`
+/// The publish is a hard link rather than a rename, deliberately: `fs::rename`
 /// replaces an existing target on Unix (`rename(2)`) and on Windows
 /// (`MOVEFILE_REPLACE_EXISTING`), so with a rename the target's existence would
-/// depend only on the check above, which a concurrent run can race. The link
-/// keeps the same intent and adds the guarantee.
+/// depend only on the check above, which a concurrent run can race.
 fn write_atomically(path: &Path) -> Result<(), CreateError> {
     let temp = temp_path(path)?;
     let bytes = defaults_toml();
@@ -384,10 +365,9 @@ fn write_temp(temp: &Path, bytes: &[u8], path: &Path) -> Result<(), CreateError>
 
 /// Give the temp file's bytes the target name, failing when the target exists.
 ///
-/// Not `fs::rename`: it replaces an existing target on Unix (`rename(2)`) and
-/// on Windows (`MOVEFILE_REPLACE_EXISTING`), so it cannot carry spec §6's
-/// "never overwrites". A hard link fails with `AlreadyExists` on both, and is
-/// atomic, so the target name either stays absent or names the complete file.
+/// Not `fs::rename`, for the reason given on [`write_atomically`]. A hard link
+/// fails with `AlreadyExists` on Unix and on Windows, and is atomic, so the
+/// target name either stays absent or names the complete file.
 fn publish(temp: &Path, path: &Path) -> Result<(), CreateError> {
     match fs::hard_link(temp, path) {
         Ok(()) => {}
@@ -456,8 +436,6 @@ mod tests {
 
     #[test]
     fn a_resolved_identity_target_is_not_reported() {
-        // spec §5.2: the note exists for the skip. A normal run inside a
-        // repository says nothing, so `-v` adds no noise to the common case.
         let resolved = identity::Identity {
             author: identity::Value::Resolved("A <a@example.com>".to_owned()),
             committer: identity::Value::Resolved("A <a@example.com>".to_owned()),
@@ -475,8 +453,8 @@ mod tests {
 
     #[test]
     fn stdout_bytes_are_exactly_the_serializer_output() {
-        // The point of the ticket: the command adds no formatting, so its bytes
-        // are `defaults_toml()` and cannot drift from `config create`.
+        // The command adds no formatting, so its bytes cannot drift from
+        // `config create`.
         let mut written = Vec::new();
         write_defaults(&mut written).expect("a Vec write cannot fail");
 
@@ -533,8 +511,7 @@ mod tests {
         let document = document(&resolved).expect("the model serializes");
 
         assert_eq!(document.lines().next(), Some("# source: built-in defaults"));
-        // The defaults carry `version = 1`, so the fallback case emits it
-        // without the command inventing one (spec §3.4).
+        // The defaults carry `version = 1`, so the fallback emits it.
         assert!(document.contains("\nversion = 1\n"), "{document}");
         assert_eq!(
             document.matches("[[pattern]]").count(),
@@ -544,8 +521,8 @@ mod tests {
 
     #[test]
     fn show_body_is_the_model_not_the_file_text() {
-        // The point of re-serializing: a file that loads with odd formatting
-        // must come back canonical, or `config show` would just be `cat`.
+        // A file that loads with odd formatting must come back canonical, or
+        // `config show` would just be `cat`.
         let text = "  version=1 # mine\n\n[[pattern]]\n  target = 'subject'\n id='p'\n  regex = '^a'\n description = 'd'\n";
         let resolved = resolved(resolve::Source::BuiltInDefaults, text);
 
@@ -560,8 +537,8 @@ mod tests {
 
     #[test]
     fn show_of_an_empty_pattern_list_keeps_only_the_header() {
-        // spec §3.3: no `[[pattern]]` entry disables all checking, so this is a
-        // real configuration and the output must still load.
+        // No `[[pattern]]` entry disables all checking, so this is a real
+        // configuration and the output must still load.
         let resolved = resolved(resolve::Source::BuiltInDefaults, "version = 1\n");
 
         let document = document(&resolved).expect("the model serializes");
@@ -594,10 +571,9 @@ mod tests {
         assert_eq!(
             text,
             defaults_toml(),
-            "spec §10: one serializer for the printed and the written bytes"
+            "one serializer for the printed and the written bytes"
         );
-        // The bytes are only useful if the binary can load them back, which is
-        // what a later `verify` will do.
+        // A later `verify` has to be able to load what this wrote.
         crate::config::Config::parse(&text).expect("the created file is a valid config");
         assert!(
             returned.is_absolute(),
@@ -611,8 +587,8 @@ mod tests {
 
     #[test]
     fn writes_without_leaving_a_temporary_file() {
-        // The temp name lives beside the target, so a leak would show up here as
-        // a second entry and would confuse a user editing the config.
+        // The temp name lives beside the target, so a leak shows up as a second
+        // entry.
         let dir = scratch("temp");
         let inputs = Inputs {
             flag: Some(dir.join("config.toml")),
@@ -637,8 +613,8 @@ mod tests {
 
     #[test]
     fn refuses_an_existing_target_and_leaves_it_identical() {
-        // spec §8 criterion 10, at the function level; the spawned-binary test
-        // in tests/config_create.rs asserts the exit status and the stream.
+        // The function-level half of the refusal; the spawned-binary test in
+        // tests/config_create.rs asserts the exit status and the stream.
         let dir = scratch("exists");
         let target = dir.join("config.toml");
         let original =
@@ -664,8 +640,8 @@ mod tests {
 
     #[test]
     fn refuses_when_the_target_name_is_a_directory() {
-        // An occupied name is enough to refuse; writing would need the name to
-        // become a file, which the user did not ask for.
+        // An occupied name is enough to refuse: writing would need the name to
+        // become a file.
         let dir = scratch("occupied");
         let target = dir.join("config.toml");
         fs::create_dir(&target).expect("creating the directory");
@@ -684,8 +660,6 @@ mod tests {
 
     #[test]
     fn no_resolvable_path_is_an_error() {
-        // Nothing names a file, so there is nowhere to write, and the message
-        // names the inputs that would.
         let error = create(&Inputs::default()).expect_err("no path is an error");
 
         assert!(matches!(error, CreateError::NoPath), "{error}");

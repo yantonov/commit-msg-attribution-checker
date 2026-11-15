@@ -1,6 +1,5 @@
-//! `config create` contract (spec §6): write the built-in config to the
-//! resolved path, create the parent directories, print the absolute path, and
-//! never overwrite.
+//! `config create` contract: write the built-in config to the resolved path,
+//! create the parent directories, print the absolute path, and never overwrite.
 //!
 //! Every test spawns the real binary, because what the command promises is a
 //! file on disk, one line on stdout and an exit status. Each test names the
@@ -15,7 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
 /// A scratch directory under the system temp dir: no extra crate, and no test
@@ -97,7 +96,7 @@ fn refused(output: &Output, path: &Path) {
     assert_eq!(
         output.status.code(),
         Some(2),
-        "an existing target is a usage error (spec §6)"
+        "an existing target is a usage error"
     );
     assert!(
         output.stdout.is_empty(),
@@ -136,20 +135,17 @@ fn a_fresh_path_gets_the_file_and_the_absolute_path_on_stdout() {
     );
     assert!(
         Path::new(&printed).is_absolute(),
-        "spec §6 prints an absolute path"
+        "the printed path is absolute"
     );
     assert_eq!(
         fs::read_to_string(&target).expect("the file exists"),
         stdout_of(&run(&["config", "defaults"], None)),
-        "spec §10: the written file and the printed defaults share one serializer"
+        "the written file and the printed defaults share one serializer"
     );
 }
 
 #[test]
 fn the_written_file_loads_through_the_config_model() {
-    // Done when: the created file is a config the binary can apply. Parsing it
-    // here with the same TOML types the binary uses is the check available
-    // before `verify` lands.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     created_path(&run(
@@ -163,13 +159,13 @@ fn the_written_file_loads_through_the_config_model() {
     assert_eq!(
         document.get("version").and_then(toml::Value::as_integer),
         Some(1),
-        "spec §3.4: the file leads with version = 1"
+        "the file leads with version = 1"
     );
     let patterns = document
         .get("pattern")
         .and_then(toml::Value::as_array)
         .expect("an array of [[pattern]] tables");
-    assert_eq!(patterns.len(), 22, "spec §4: the full default set");
+    assert_eq!(patterns.len(), 22, "the full default set");
     for pattern in patterns {
         let id = pattern
             .get("id")
@@ -179,8 +175,8 @@ fn the_written_file_loads_through_the_config_model() {
             .get("regex")
             .and_then(toml::Value::as_str)
             .unwrap_or_else(|| panic!("{id}: no regex"));
-        // A pattern that does not compile would make `Config::parse` reject the
-        // file, so every entry is compiled here through the same crate.
+        // An entry that does not compile would make `Config::parse` reject the
+        // file.
         regex::Regex::new(regex).unwrap_or_else(|err| panic!("{id}: {err}"));
         assert!(
             !pattern
@@ -196,7 +192,7 @@ fn the_written_file_loads_through_the_config_model() {
 
 #[test]
 fn a_second_run_exits_2_prints_the_path_and_leaves_the_file_identical() {
-    // spec §8 criterion 10, and the hard constraint in AGENTS.md.
+    // The refusal, and the hard constraint in AGENTS.md.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     let args = ["--config", target.to_str().unwrap(), "config", "create"];
@@ -208,8 +204,7 @@ fn a_second_run_exits_2_prints_the_path_and_leaves_the_file_identical() {
 
     let after = fs::read(&target).expect("the refuse path leaves the file");
     assert_eq!(before, after, "the file is byte-identical after a refusal");
-    // The user's file must still be the complete default set, not a partial
-    // write from the second run.
+    // The complete default set, not a partial write from the second run.
     assert_eq!(
         after,
         stdout_of(&run(&["config", "defaults"], None)).into_bytes()
@@ -224,8 +219,8 @@ fn a_second_run_exits_2_prints_the_path_and_leaves_the_file_identical() {
 
 #[test]
 fn a_second_run_leaves_a_hand_edited_file_byte_identical() {
-    // Criterion 10 with content the tool did not write: an overwrite here would
-    // destroy a user's edit, which spec §6 forbids.
+    // With content the tool did not write: an overwrite here would destroy a
+    // user's edit.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     let edited =
@@ -244,7 +239,6 @@ fn a_second_run_leaves_a_hand_edited_file_byte_identical() {
 #[test]
 fn parent_directories_that_do_not_exist_are_created() {
     let scratch = Scratch::new();
-    // Two levels that the scratch directory does not have yet.
     let target = scratch.target("one/two/config.toml");
     assert!(!scratch.path.join("one").exists());
 
@@ -263,8 +257,8 @@ fn parent_directories_that_do_not_exist_are_created() {
 
 #[test]
 fn a_relative_config_path_prints_an_absolute_path() {
-    // The path is resolved against the working directory of the process, which
-    // this test sets, so the assertion does not depend on the test runner's.
+    // Resolved against the working directory this test sets, not the test
+    // runner's.
     let scratch = Scratch::new();
     let relative = Path::new("nested/config.toml");
     let expected = absolute(&scratch.path.join(relative));
@@ -298,8 +292,7 @@ fn the_environment_variable_supplies_the_target() {
 
 #[test]
 fn the_flag_wins_over_the_environment_variable() {
-    // spec §3.2 step 1 before step 2, so an explicit flag cannot be redirected
-    // by the environment.
+    // An explicit flag cannot be redirected by the environment.
     let scratch = Scratch::new();
     let flag = scratch.target("from-flag.toml");
     let env_target = scratch.target("from-env.toml");
@@ -319,8 +312,7 @@ fn the_flag_wins_over_the_environment_variable() {
 
 #[test]
 fn a_created_file_matches_config_defaults_byte_for_byte() {
-    // The cross-command identity deferred from `cmd-config-defaults`: the two
-    // commands share one serializer, so their bytes cannot diverge.
+    // The two commands share one serializer, so their bytes cannot diverge.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     created_path(&run(
@@ -349,8 +341,7 @@ fn a_created_file_matches_config_defaults_byte_for_byte() {
 
 #[test]
 fn the_created_file_is_not_empty_and_ends_with_a_newline() {
-    // A half-written file is the failure mode the temporary file rules out; a
-    // truncated one would also be smaller than the printed document.
+    // A truncated file would also be smaller than the printed document.
     let scratch = Scratch::new();
     let target = scratch.target("config.toml");
     created_path(&run(

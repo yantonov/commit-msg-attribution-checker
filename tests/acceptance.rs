@@ -1,11 +1,11 @@
-//! End-to-end acceptance (spec §3.3, §8 criteria 9 and 11): the same message,
-//! two config files, and the behaviour the file is supposed to decide.
+//! End-to-end acceptance: the same message, two config files, and the behaviour
+//! the file is supposed to decide.
 //!
-//! Criterion 9 is "a created config behaves like the built-ins"; criterion 11 is
-//! "a user config disables every built-in it omits". Neither can be proven by
-//! one command, so both cases run `config create` or a hand-written file, then
-//! `config show` and `verify` on one message fixture. The fixture is a constant,
-//! so the only variable between the cases is the config file.
+//! A created config must behave like the built-ins, and a user config must
+//! disable every built-in it omits. Neither can be proven by one command, so
+//! both cases run `config create` or a hand-written file, then `config show` and
+//! `verify` on one message fixture. The fixture is a constant, so the only
+//! variable between the cases is the config file.
 //!
 //! `config show` carries the second, independent pin on replacement semantics:
 //! `verify`'s exit status could change for an unrelated reason, while the
@@ -25,11 +25,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
 /// A plain human identity, so the `author` and `committer` targets cannot match
-/// and the message is the only thing under test (spec §4.6).
+/// and the message is the only thing under test.
 const HUMAN_IDENT: &[&str] = &[
     "--author",
     "Ada Lovelace <ada@example.com>",
@@ -37,11 +37,10 @@ const HUMAN_IDENT: &[&str] = &[
     "Ada Lovelace <ada@example.com>",
 ];
 
-/// The one message both cases verify: criterion 9's message, a subject plus a
-/// Claude co-author trailer.
+/// The one message both cases verify: a subject plus a Claude co-author trailer.
 const MESSAGE: &str = "Add the parser\n\nCo-authored-by: Claude <noreply@anthropic.com>\n";
 
-/// The built-in pattern Case A must find and Case B must not have (spec §4.1).
+/// The built-in pattern case A must find and case B must not have.
 const CLAUDE_PATTERN: &str = "co-authored-by.claude";
 
 /// A user config whose single pattern cannot match the fixture: it claims the
@@ -96,8 +95,8 @@ impl Drop for Scratch {
 }
 
 /// Run the binary with the config override cleared and the config base pointed
-/// into the scratch directory, so resolution of spec §3.2 can only reach a file
-/// the test named or wrote.
+/// into the scratch directory, so resolution can only reach a file the test
+/// named or wrote.
 fn run(scratch: &Scratch, args: &[&str]) -> Output {
     let mut command = Command::new(BIN);
     command
@@ -130,7 +129,7 @@ fn verify(scratch: &Scratch, config: &Path, message: &Path) -> Output {
 }
 
 /// The pattern ids in the document `config show` prints, which is what `verify`
-/// is about to apply (spec §6).
+/// is about to apply.
 fn shown_pattern_ids(scratch: &Scratch, config: &Path) -> Vec<String> {
     let output = run(
         scratch,
@@ -164,7 +163,6 @@ fn shown_pattern_ids(scratch: &Scratch, config: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-// spec §8 criterion 9
 #[test]
 fn a_created_config_rejects_what_the_built_in_defaults_reject() {
     let scratch = Scratch::new("created");
@@ -185,7 +183,7 @@ fn a_created_config_rejects_what_the_built_in_defaults_reject() {
         "config create prints the path it wrote"
     );
 
-    // spec §10: the written file is the default registry, not a second copy.
+    // The written file is the default registry, not a second copy.
     let defaults = run(&scratch, &["config", "defaults"]);
     assert_eq!(defaults.status.code(), Some(0), "{}", stderr(&defaults));
     assert_eq!(
@@ -217,11 +215,11 @@ fn a_created_config_rejects_what_the_built_in_defaults_reject() {
     );
 }
 
-// spec §8 criterion 11
 #[test]
 fn a_one_pattern_user_config_lets_the_claude_trailer_pass() {
     let scratch = Scratch::new("replaced");
-    // The same fixture as criterion 9, so the config file is the only variable.
+    // The same fixture as the case above, so the config file is the only
+    // variable.
     let message = scratch.message("replaced");
     let config = scratch.join("other.toml");
     fs::write(&config, ONE_UNRELATED_PATTERN).expect("writing the user config");
@@ -235,13 +233,13 @@ fn a_one_pattern_user_config_lets_the_claude_trailer_pass() {
     );
     assert!(
         output.stdout.is_empty(),
-        "a clean message writes nothing (spec §5.4): {:?}",
+        "a clean message writes nothing: {:?}",
         stdout(&output)
     );
 
-    // spec §3.3, "a user file that lists one pattern disables every built-in
-    // pattern that it omits": the effective list is exactly the one entry. This
-    // assertion fails under merge semantics, which would show 23 patterns here.
+    // A user file that lists one pattern disables every built-in pattern that it
+    // omits: the effective list is exactly the one entry. This assertion fails
+    // under merge semantics, which would show 23 patterns here.
     let ids = shown_pattern_ids(&scratch, &config);
     assert_eq!(
         ids,
@@ -250,6 +248,6 @@ fn a_one_pattern_user_config_lets_the_claude_trailer_pass() {
     );
     assert!(
         !ids.iter().any(|id| id == CLAUDE_PATTERN),
-        "spec §3.3: a built-in the file omits is disabled: {ids:?}"
+        "a built-in the file omits is disabled: {ids:?}"
     );
 }

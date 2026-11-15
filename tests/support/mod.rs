@@ -15,11 +15,11 @@ use std::path::Path;
 
 /// The one hook script, with the command substituted.
 ///
-/// spec §7's text is the template, so the documented snippet and the installed
-/// one cannot differ in anything but the command word.
+/// The documented snippet is the template, so the documented snippet and the
+/// installed one cannot differ in anything but the command word.
 /// `the_readme_documents_the_installed_snippet` asserts
 /// `hook_script(SPEC_COMMAND) == SPEC_SNIPPET`, which pins the template to the
-/// spec text rather than to a second copy of it.
+/// documented text rather than to a second copy of it.
 pub fn hook_script(command: &str) -> String {
     format!("#!/bin/sh\nexec {command} verify \"$1\"\n")
 }

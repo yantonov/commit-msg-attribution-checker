@@ -1,6 +1,6 @@
-//! `config show` contract (spec §6): the effective config on stdout, with one
-//! header comment naming the source, exit 0, and exit 2 with the reason on
-//! stderr for every load failure.
+//! `config show` contract: the effective config on stdout, with one header
+//! comment naming the source, exit 0, and exit 2 with the reason on stderr for
+//! every load failure.
 //!
 //! Every test spawns the real binary, because what the command promises is the
 //! bytes of the document `verify` will apply. Each child is given `--config` or
@@ -15,12 +15,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// The default path below a config base (spec §3.1). The suffix is one literal,
-/// matching how the binary joins it, so the test compares against the same
-/// spelling the header prints.
+/// The default path below a config base. The suffix is one literal, matching how
+/// the binary joins it, so the test compares against the same spelling the
+/// header prints.
 fn default_path(base: &Path) -> PathBuf {
     base.join("commit-msg-attribution-checker/config.toml")
 }
@@ -71,8 +71,8 @@ impl Drop for Scratch {
 }
 
 /// Run the binary in the scratch directory with the isolation a test needs: no
-/// inherited config override, and a private config base, so step 3 of spec §3.2
-/// can only find a file the test wrote.
+/// inherited config override, and a private config base, so the default path can
+/// only find a file the test wrote.
 fn run(scratch: &Scratch, args: &[&str], env_config: Option<&Path>) -> Output {
     let mut command = Command::new(BIN);
     command.args(args);
@@ -149,7 +149,7 @@ fn parse(text: &str) -> Vec<Emitted> {
             .unwrap_or_else(|| panic!("pattern is an array of tables: {value}"))
             .clone(),
         // A document with no `[[pattern]]` entry has no `pattern` key at all,
-        // which is a valid config (spec §3.3).
+        // which is a valid config.
         None => Vec::new(),
     };
 
@@ -225,7 +225,7 @@ fn a_user_config_is_printed_with_its_path_in_the_header() {
     assert_eq!(
         header(&text),
         format!("# source: {}", config.display()),
-        "spec §6: the header names the source path"
+        "the header names the source path"
     );
     let patterns = parse(&body(&text));
     assert_eq!(ids(&patterns), ["mine.claude", "mine.subject"]);
@@ -266,7 +266,7 @@ fn the_flag_wins_over_the_environment_variable() {
 
 #[test]
 fn the_file_at_the_default_path_is_printed_with_its_path() {
-    // spec §3.2 step 3: no flag and no variable, so the default path decides.
+    // No flag and no variable, so the default path decides.
     let scratch = Scratch::new();
     let config = default_path(&scratch.target("xdg"));
     fs::create_dir_all(config.parent().unwrap()).expect("creating the parent directory");
@@ -280,8 +280,8 @@ fn the_file_at_the_default_path_is_printed_with_its_path() {
 
 #[test]
 fn with_no_user_config_the_defaults_apply_and_say_so() {
-    // spec §3.2 step 4. The scratch `XDG_CONFIG_HOME` is empty, so the default
-    // path cannot exist and this is the case the ticket names.
+    // The scratch `XDG_CONFIG_HOME` is empty, so no user file exists and the
+    // built-in defaults apply.
     let scratch = Scratch::new();
     assert!(!scratch.target("xdg").exists());
 
@@ -292,19 +292,15 @@ fn with_no_user_config_the_defaults_apply_and_say_so() {
     assert_eq!(
         body(&text),
         body(&format!("x\n{defaults}")),
-        "spec §6: the fallback list is exactly what `config defaults` prints"
+        "the fallback list is exactly what `config defaults` prints"
     );
-    assert_eq!(
-        parse(&body(&text)).len(),
-        22,
-        "spec §4: the full default set"
-    );
+    assert_eq!(parse(&body(&text)).len(), 22, "the full default set");
 }
 
 #[test]
 fn a_hand_edited_file_is_re_serialized_and_parses_back() {
-    // The ticket's odd-formatting test: the body is the loaded model, not a copy
-    // of the file text, and the printed document is still a config.
+    // The body is the loaded model, not a copy of the file text, and the printed
+    // document is still a config.
     let scratch = Scratch::new();
     let config = scratch.write("odd.toml", ODD_CONFIG);
 
@@ -315,8 +311,8 @@ fn a_hand_edited_file_is_re_serialized_and_parses_back() {
     ));
     let printed = body(&text);
 
-    // Loads back through the binary's own model, which is what the ticket
-    // checks with: the config crate is a dependency of this test binary too.
+    // Loads back through the binary's own model: the config crate is a
+    // dependency of this test binary too.
     let document: toml::Value =
         toml::from_str(&printed).unwrap_or_else(|err| panic!("{err}\n{printed}"));
     assert!(
@@ -353,8 +349,8 @@ fn a_hand_edited_file_is_re_serialized_and_parses_back() {
 
 #[test]
 fn a_file_with_no_pattern_prints_the_header_only_and_parses() {
-    // spec §3.3: no `[[pattern]]` entry is a valid file that disables all
-    // checking, so the output must say nothing about patterns and still load.
+    // No `[[pattern]]` entry is a valid file that disables all checking, so the
+    // output must say nothing about patterns and still load.
     let scratch = Scratch::new();
     let config = scratch.write(
         "empty.toml",
@@ -386,7 +382,7 @@ fn a_file_with_no_pattern_prints_the_header_only_and_parses() {
 
 #[test]
 fn a_missing_explicit_config_is_exit_2_with_the_path_on_stderr() {
-    // spec §3.2 step 1: a named path never falls back to the defaults.
+    // A named path never falls back to the defaults.
     let scratch = Scratch::new();
     let absent = scratch.target("absent.toml");
 
@@ -396,11 +392,7 @@ fn a_missing_explicit_config_is_exit_2_with_the_path_on_stderr() {
         None,
     );
 
-    assert_eq!(
-        output.status.code(),
-        Some(2),
-        "spec §6: a config error exits 2"
-    );
+    assert_eq!(output.status.code(), Some(2), "a config error exits 2");
     assert!(
         output.stdout.is_empty(),
         "nothing is printed as if it were the effective config: {}",
@@ -429,7 +421,7 @@ fn a_malformed_config_is_exit_2_and_names_the_reason() {
         None,
     );
 
-    assert_eq!(output.status.code(), Some(2), "spec §6");
+    assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr.clone()).expect("stderr is utf-8");
     assert!(stderr.contains("config show"), "{stderr}");
@@ -439,8 +431,8 @@ fn a_malformed_config_is_exit_2_and_names_the_reason() {
 
 #[test]
 fn a_malformed_file_at_the_default_path_is_exit_2() {
-    // spec §3.2 step 3 reads the default path, so a broken file there is an
-    // error rather than a silent fallback to the defaults.
+    // The default path is read, so a broken file there is an error rather than a
+    // silent fallback to the defaults.
     let scratch = Scratch::new();
     let path = default_path(&scratch.target("xdg"));
     fs::create_dir_all(path.parent().unwrap()).expect("creating the parent directory");
@@ -448,6 +440,6 @@ fn a_malformed_file_at_the_default_path_is_exit_2() {
 
     let output = run(&scratch, &["config", "show"], None);
 
-    assert_eq!(output.status.code(), Some(2), "spec §6");
+    assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty());
 }

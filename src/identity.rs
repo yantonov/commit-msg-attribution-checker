@@ -1,5 +1,4 @@
-//! Identity resolution (spec §5.2): the values the `author` and `committer`
-//! targets test.
+//! Identity resolution: the values the `author` and `committer` targets test.
 //!
 //! `git var` is the authority, not `GIT_AUTHOR_*` and `GIT_COMMITTER_*`. Git
 //! leaves the committer variables unset when the committer defaults to the
@@ -19,7 +18,7 @@ use std::process::{Command, Output};
 /// The program every question goes through.
 const GIT: &str = "git";
 
-/// The `git var` names spec §5.2 names.
+/// The `git var` variables holding each ident.
 pub const AUTHOR_IDENT: &str = "GIT_AUTHOR_IDENT";
 pub const COMMITTER_IDENT: &str = "GIT_COMMITTER_IDENT";
 
@@ -30,7 +29,7 @@ pub const COMMITTER_IDENT: &str = "GIT_COMMITTER_IDENT";
 /// particular working directory, and no environment variable.
 #[derive(Debug, Clone)]
 pub struct Inputs<'a> {
-    /// `--author <ident>`, used verbatim (spec §5.2).
+    /// `--author <ident>`, used verbatim.
     pub author: Option<&'a str>,
     /// `--committer <ident>`, same rules.
     pub committer: Option<&'a str>,
@@ -60,8 +59,8 @@ pub enum Value {
     /// The text a pattern is tested against.
     Resolved(String),
     /// No value: git cannot name a repository here, so it will not record an
-    /// identity from this directory (spec §5.2). This is the one skip; a
-    /// missing git binary is an error.
+    /// identity from this directory. This is the one skip; a missing git binary
+    /// is an error.
     OutsideRepository,
 }
 
@@ -108,10 +107,9 @@ pub enum Observed {
 /// repository, without a git binary, and without changing the environment.
 pub fn decide(observed: &Observed) -> Result<Value, IdentityError> {
     match observed {
-        // spec §5.2: the flag value is used as given. Deliberately not passed
-        // through `render` — the caller may test a pattern against text git
-        // would never print, and this is the one input that needs no
-        // repository.
+        // The flag value is used as given, deliberately not passed through
+        // `render`: the caller may test a pattern against text git would never
+        // print, and this is the one input that needs no repository.
         Observed::Flag { value } => Ok(Value::Resolved(value.clone())),
         Observed::OutsideRepository => Ok(Value::OutsideRepository),
         Observed::Ident { variable, stdout } => render(variable, stdout).map(Value::Resolved),
@@ -122,8 +120,8 @@ pub fn decide(observed: &Observed) -> Result<Value, IdentityError> {
     }
 }
 
-/// Render one `git var` ident as spec §5.2 words it: `Name <email>`, one space
-/// before the angle bracket.
+/// Render one `git var` ident as `Name <email>`, with one space before the
+/// angle bracket.
 ///
 /// `git var GIT_AUTHOR_IDENT` prints `Name <email> 1794295443 +0100`. The
 /// timestamp and the timezone are dropped, because a pattern tests who, not
@@ -151,7 +149,7 @@ fn render(variable: &'static str, stdout: &str) -> Result<String, IdentityError>
 ///
 /// The repository probe runs once, and only when a target still needs git: a
 /// pair of flags is a complete answer, which is what lets a caller test a
-/// pattern outside a repository (spec §5.2).
+/// pattern outside a repository.
 pub fn resolve(inputs: &Inputs<'_>) -> Result<Identity, IdentityError> {
     let repository = if inputs.author.is_some() && inputs.committer.is_some() {
         None
@@ -173,8 +171,8 @@ pub fn resolve(inputs: &Inputs<'_>) -> Result<Identity, IdentityError> {
 /// Whether git can name a repository from the injected directory.
 ///
 /// `rev-parse --git-dir` answers for a work tree and for a bare repository
-/// alike, and fails outside both, so its status is the skip signal (spec §5.2).
-/// A `git var` failure is deliberately not the signal: outside a repository
+/// alike, and fails outside both, so its status is the skip signal. A `git var`
+/// failure is deliberately not the signal: outside a repository
 /// `git var` still prints an identity built from the user's global config, and
 /// git will not record that as this commit's committer.
 fn in_repository(inputs: &Inputs<'_>) -> Result<bool, IdentityError> {
@@ -227,7 +225,7 @@ fn git(inputs: &Inputs<'_>, args: &[&str]) -> Result<Output, IdentityError> {
     // no run can wait for input a hook does not have.
     //
     // A failed spawn means no question could be asked at all, which includes
-    // the missing binary. spec §5.2 makes that exit 2, never a skip.
+    // the missing binary. That is an error, never a skip.
     command
         .args(args)
         .output()
@@ -237,8 +235,7 @@ fn git(inputs: &Inputs<'_>, args: &[&str]) -> Result<Output, IdentityError> {
         })
 }
 
-/// An identity that cannot be resolved. Every variant is an I/O error, which
-/// spec §6 maps to exit status 2.
+/// An identity that cannot be resolved. Every variant is an I/O error.
 #[derive(Debug)]
 pub enum IdentityError {
     /// The program could not be started: absent, or not executable.
@@ -256,7 +253,7 @@ pub enum IdentityError {
 }
 
 impl IdentityError {
-    /// spec §6: an I/O error exits 2, and the hook and CI branch on that.
+    /// Exit 2, so the hook and CI can tell an error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -319,7 +316,7 @@ mod tests {
         assert_eq!(
             resolved(value),
             "Ada   Lovelace <ada@example.com>",
-            "spec §5.2: `Name <email>`, trimmed, timestamp dropped"
+            "`Name <email>`, trimmed, timestamp dropped"
         );
     }
 
@@ -346,7 +343,7 @@ mod tests {
     #[test]
     fn a_failed_git_var_is_an_error_not_a_skip() {
         // Inside a repository `git var` succeeding is the normal case, so a
-        // failure there cannot be read as "no repository" (spec §5.2).
+        // failure there cannot be read as "no repository".
         let error = decide(&Observed::IdentFailed {
             variable: AUTHOR_IDENT,
             stderr: "fatal: broken repository".to_owned(),
@@ -361,7 +358,7 @@ mod tests {
     #[test]
     fn an_ident_that_is_not_name_and_email_is_an_error() {
         // No bracket pair means no email to test, and guessing a rendering
-        // would test text git never printed. spec §6: exit 2.
+        // would test text git never printed. That is an error, not a match.
         for output in ["", "Ada Lovelace", "Ada <ada@example.com"] {
             let error = decide(&Observed::Ident {
                 variable: AUTHOR_IDENT,
@@ -446,8 +443,8 @@ mod tests {
 
     #[test]
     fn the_git_var_value_is_used_inside_a_repository() {
-        // spec §5.2: `git var` is the authority, and the rendered value is what
-        // a pattern tests.
+        // `git var` is the authority, and the rendered value is what a pattern
+        // tests.
         let dir = repository("in-repo", "Ada Lovelace", "ada@example.com");
 
         let identity = resolve(&inputs(Path::new("git"), Some(&dir)))
@@ -471,7 +468,7 @@ mod tests {
         assert_eq!(
             identity.author,
             Value::Resolved("Aider (aider) <aider@example.com>".to_owned()),
-            "spec §5.2: the flag overrides the resolved value"
+            "the flag overrides the resolved value"
         );
         // The committer keeps git's answer, so the override is per target.
         assert_eq!(
@@ -560,8 +557,7 @@ mod tests {
 
     #[test]
     fn outside_a_repository_the_targets_are_skipped() {
-        // spec §5.2 and §8 criterion 12 at the resolution level: a directory no
-        // repository claims is a skip, and the run still succeeds.
+        // A directory no repository claims is a skip, and the run still succeeds.
         require_git();
         let dir = scratch("outside");
         let probe = Command::new("git")
@@ -613,8 +609,8 @@ mod tests {
 
     #[test]
     fn a_missing_git_binary_is_an_error_not_a_skip() {
-        // spec §5.2: the tool shells out, so no binary is exit 2. The path is
-        // injected rather than the binary uninstalled.
+        // The tool shells out, so no binary is an error. The path is injected
+        // rather than the binary uninstalled.
         let missing = std::env::temp_dir().join("cmac-identity-no-such-git-program");
 
         let error = resolve(&inputs(&missing, None))

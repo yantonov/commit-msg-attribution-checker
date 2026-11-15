@@ -1,9 +1,8 @@
-//! Typed representation of the config file (spec §3.4).
+//! Typed representation of the config file.
 //!
 //! One load path: TOML text in, validated patterns with compiled regexes out.
-//! Nothing here reads a file or resolves a path — that is the
-//! `config-resolution` ticket — so the whole model is a pure function and no
-//! error can exit the process.
+//! Nothing here reads a file or resolves a path, so the whole model is a pure
+//! function and no error can exit the process.
 
 // `ConfigError::exit_code` stays unreferenced until `verify` prints a config
 // error itself: every command that loads a config reaches it through
@@ -16,7 +15,7 @@ use std::fmt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-/// The value a pattern is tested against (spec §5.2).
+/// The value a pattern is tested against.
 ///
 /// `Serialize` exists for the default registry: it renders the same target
 /// names the file uses, so the emitted config and this model cannot spell a
@@ -45,7 +44,7 @@ impl fmt::Display for Target {
 }
 
 /// A validated pattern record with its regex already compiled, so the match
-/// engine never recompiles (spec §10).
+/// engine never recompiles.
 #[derive(Debug)]
 pub struct Pattern {
     pub id: String,
@@ -55,12 +54,12 @@ pub struct Pattern {
     pub regex: Regex,
 }
 
-/// The complete pattern list from one config file (spec §3.3: a user file
-/// replaces the defaults, it never merges with them).
+/// The complete pattern list from one config file. A user file replaces the
+/// defaults, it never merges with them.
 #[derive(Debug)]
 pub struct Config {
     /// Informational in v1: kept so `config show` can print it, never used for
-    /// matching. Any TOML value is accepted (spec §3.4).
+    /// matching. Any TOML value is accepted.
     pub version: Option<toml::Value>,
     pub patterns: Vec<Pattern>,
 }
@@ -78,8 +77,8 @@ impl Config {
         let mut seen_ids: HashSet<String> = HashSet::with_capacity(capacity);
 
         for pattern in raw.pattern {
-            // spec §3.4: `id` is a stable identifier the tool reports, so a
-            // repeat makes a report ambiguous.
+            // `id` is a stable identifier the tool reports, so a repeat makes a
+            // report ambiguous.
             if !seen_ids.insert(pattern.id.clone()) {
                 return Err(ConfigError::DuplicateId { id: pattern.id });
             }
@@ -117,15 +116,15 @@ impl Config {
         })
     }
 
-    /// The loaded config as TOML, for `config show` (spec §6).
+    /// The loaded config as TOML, for `config show`.
     ///
     /// Rendered from the loaded model, not from the file text: hand-edited
     /// spacing, single quotes and comments do not survive, the records do. Field
-    /// order follows the schema example in spec §3.4, so the output reads like
-    /// the document a user is expected to write.
+    /// order follows the schema example, so the output reads like the document a
+    /// user is expected to write.
     ///
-    /// `version` is written only when the file carried one: this reports what is
-    /// in effect, and a file without a version keeps none (spec §3.4).
+    /// `version` is written only when the file carried one, because this
+    /// reports what is in effect.
     pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
         let pattern: Vec<RenderedPattern<'_>> = self
             .patterns
@@ -136,10 +135,8 @@ impl Config {
                 target: pattern.target,
                 // Only trailer patterns carry a key, because this model rejects
                 // a key on any other target, so writing one would emit a
-                // document that `Config::parse` refuses (spec §3.4).
+                // document that `Config::parse` refuses.
                 key: pattern.key.as_deref(),
-                // A compiled regex cannot be written back, and `as_str` is the
-                // text it was compiled from.
                 regex: pattern.regex.as_str(),
             })
             .collect();
@@ -156,7 +153,6 @@ impl Config {
 struct RenderedFile<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<&'a toml::Value>,
-    /// Serialized as a TOML array of tables, `[[pattern]]` (spec §3.4).
     #[serde(rename = "pattern")]
     pattern: Vec<RenderedPattern<'a>>,
 }
@@ -171,8 +167,7 @@ struct RenderedPattern<'a> {
     regex: &'a str,
 }
 
-/// A config file that cannot be used. Every variant is a config error, which
-/// spec §6 maps to exit status 2.
+/// A config file that cannot be used.
 #[derive(Debug)]
 pub enum ConfigError {
     /// Not valid TOML, or a missing, unknown or wrongly typed field.
@@ -194,7 +189,7 @@ pub enum ConfigError {
 }
 
 impl ConfigError {
-    /// spec §6: a config error exits 2, and the hook and CI branch on that.
+    /// Exit 2, so the hook and CI can tell a config error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -228,8 +223,8 @@ impl From<toml::de::Error> for ConfigError {
     }
 }
 
-/// The file as written. `deny_unknown_fields` implements the spec §3.4 rule
-/// that a typo cannot silently disable a rule.
+/// The file as written. `deny_unknown_fields` means a typo cannot silently
+/// disable a rule.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
@@ -485,7 +480,7 @@ target = "line"
             Config::parse("# every pattern commented out\nversion = 1\n").expect("valid config");
         assert!(
             config.patterns.is_empty(),
-            "spec §3.3: no patterns is valid"
+            "a config with no patterns is valid"
         );
     }
 
@@ -592,14 +587,14 @@ regex = '\S'
         let regex = header.find("regex = ").expect("regex is emitted");
         assert!(
             id < description && description < target && target < key && key < regex,
-            "spec §3.4 order is id, description, target, key, regex:\n{header}"
+            "the schema order is id, description, target, key, regex:\n{header}"
         );
     }
 
     #[test]
     fn to_toml_omits_a_version_the_file_did_not_carry() {
-        // spec §3.4: `version` is informational, so a file without one must not
-        // grow a `version = 1` in `config show`.
+        // `version` is informational, so a file without one must not grow a
+        // `version = 1` in `config show`.
         let config = Config::parse(
             "[[pattern]]\nid = \"p\"\ndescription = \"d\"\ntarget = \"line\"\nregex = \"x\"\n",
         )
@@ -623,8 +618,8 @@ regex = '\S'
 
     #[test]
     fn to_toml_of_an_empty_pattern_list_is_a_loadable_document() {
-        // spec §3.3: a file with no `[[pattern]]` entry disables all checking,
-        // so `config show` prints no table and the result still loads.
+        // A file with no `[[pattern]]` entry disables all checking, so `config
+        // show` prints no table and the result still loads.
         let config = Config::parse("version = 1\n").expect("valid config");
         let text = config.to_toml().expect("the model serializes");
 

@@ -1,5 +1,4 @@
-//! Config resolution (spec §3.2): the lookup that decides which pattern list
-//! runs.
+//! Config resolution: the lookup that decides which pattern list runs.
 //!
 //! The environment reaches this module only through [`Inputs`], so no test has
 //! to touch process globals and no result depends on the home directory of the
@@ -12,11 +11,11 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Config, ConfigError};
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 pub(crate) const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
-/// The path below the config directory (spec §3.1). Kept as one literal so the
-/// resolved path is exactly the path the spec names.
+/// The path below the config directory. Kept as one literal so the resolved
+/// path is exactly the published location.
 const LOCAL_PATH: &str = "commit-msg-attribution-checker/config.toml";
 
 /// Everything resolution reads from outside the process: the flag and the
@@ -24,11 +23,11 @@ const LOCAL_PATH: &str = "commit-msg-attribution-checker/config.toml";
 /// their inputs instead of inheriting the machine's.
 #[derive(Debug, Clone, Default)]
 pub struct Inputs {
-    /// `--config <path>` (spec §3.1).
+    /// `--config <path>`.
     pub flag: Option<PathBuf>,
     /// `COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG`.
     pub env_var: Option<PathBuf>,
-    /// `XDG_CONFIG_HOME`, used verbatim when set (spec §3.1).
+    /// `XDG_CONFIG_HOME`, used verbatim when set.
     pub xdg_config_home: Option<PathBuf>,
     /// The home directory behind the `~/.config` fallback.
     pub home: Option<PathBuf>,
@@ -38,8 +37,8 @@ impl Inputs {
     /// Read the real process environment.
     ///
     /// `dirs` supplies only the home directory. Its config-directory helper
-    /// returns `%APPDATA%` on Windows, which contradicts the literal path in
-    /// spec §3.1, so the path is assembled here instead.
+    /// returns `%APPDATA%` on Windows, which contradicts the documented path, so
+    /// the path is assembled here instead.
     pub fn from_env(flag: Option<PathBuf>) -> Self {
         Self {
             flag,
@@ -55,7 +54,7 @@ impl Inputs {
 }
 
 /// Which input supplied the pattern list, so `config show` can name it in the
-/// header comment (spec §6).
+/// header comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     /// A file named by `--config`.
@@ -64,7 +63,7 @@ pub enum Source {
     EnvVar(PathBuf),
     /// The file found at the default path.
     File(PathBuf),
-    /// No file applies, so the compiled-in list runs (spec §3.2 step 4).
+    /// No file applies, so the compiled-in list runs.
     BuiltInDefaults,
 }
 
@@ -86,8 +85,7 @@ pub struct Resolved {
     pub config: Config,
 }
 
-/// A config that cannot be loaded. Every variant maps to exit status 2
-/// (spec §3.2, §6).
+/// A config that cannot be loaded. Every variant maps to exit status 2.
 #[derive(Debug)]
 pub enum LoadError {
     /// The file could not be read: absent, a directory, or a permission error.
@@ -97,7 +95,7 @@ pub enum LoadError {
 }
 
 impl LoadError {
-    /// spec §6: an I/O or config error exits 2.
+    /// Exit 2, so the hook and CI can tell an error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -112,8 +110,8 @@ impl fmt::Display for LoadError {
     }
 }
 
-/// The default config path from spec §3.1, or `None` when the environment names
-/// neither `XDG_CONFIG_HOME` nor a home directory.
+/// The default config path, or `None` when the environment names neither
+/// `XDG_CONFIG_HOME` nor a home directory.
 pub fn default_path(inputs: &Inputs) -> Option<PathBuf> {
     let base = match &inputs.xdg_config_home {
         Some(dir) => dir.clone(),
@@ -123,7 +121,7 @@ pub fn default_path(inputs: &Inputs) -> Option<PathBuf> {
 }
 
 /// The path named by the first of `--config`, the environment variable and the
-/// default path (spec §3.2 steps 1 to 3).
+/// default path.
 ///
 /// This is the path half of [`resolve`], for `config create`, which normally
 /// runs while the file does not exist yet. It cannot use [`resolve`]: there a
@@ -137,15 +135,15 @@ pub fn target_path(inputs: &Inputs) -> Option<PathBuf> {
         .or_else(|| default_path(inputs))
 }
 
-/// Resolve and load the config in the order of spec §3.2.
+/// Resolve and load the config.
 ///
 /// `--config`, then the environment variable, then the default path, then the
 /// built-in defaults. The first two are explicit: a missing or malformed file
 /// there is an error, never a fallback to the defaults, because a user who
 /// named a path must not be checked against a list they did not choose.
 ///
-/// The defaults are a closure so the caller can build them only when step 4 is
-/// reached, and so this module owns no pattern records.
+/// The defaults are a closure so the caller can build them only when the
+/// built-in step is reached, and so this module owns no pattern records.
 pub fn resolve(inputs: &Inputs, defaults: impl FnOnce() -> Config) -> Result<Resolved, LoadError> {
     if let Some(path) = &inputs.flag {
         return load(path, Source::Flag(path.clone()));
@@ -358,7 +356,7 @@ mod tests {
     fn a_file_replaces_the_defaults_instead_of_merging() {
         let scratch = Scratch::new();
         let xdg = scratch.path.join("xdg");
-        // spec §3.3: the file is the complete list, so the defaults disappear.
+        // The file is the complete list, so the defaults disappear.
         let path = scratch.write_default(&xdg, "only-this");
 
         let inputs = Inputs {
@@ -513,14 +511,14 @@ mod tests {
         assert_eq!(
             resolved.source,
             Source::BuiltInDefaults,
-            "spec §3.1 names one default path, not a search path"
+            "one default path, not a search path"
         );
     }
 
     #[test]
     fn the_default_path_never_uses_the_roaming_app_data_directory() {
-        // On Windows the config-directory helper returns %APPDATA%, which
-        // spec §3.1 does not name, so the path is assembled from the home
+        // On Windows the config-directory helper returns %APPDATA%, which is not
+        // the documented location, so the path is assembled from the home
         // directory by hand.
         let home = PathBuf::from(r"C:\Users\someone");
         let inputs = Inputs {

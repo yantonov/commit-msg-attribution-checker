@@ -1,5 +1,5 @@
-//! `config defaults` contract (spec §6): the built-in config as TOML on stdout,
-//! exit 0, and no dependence on the user config.
+//! `config defaults` contract: the built-in config as TOML on stdout, exit 0,
+//! and no dependence on the user config.
 //!
 //! Every test spawns the real binary, because what the command promises is
 //! bytes on stdout and an exit status, not a function's return value.
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
 /// One pattern as the emitted file spells it, so a test states what it expects
@@ -84,7 +84,7 @@ fn parse(text: &str) -> Vec<Emitted> {
     assert_eq!(
         document.get("version").and_then(toml::Value::as_integer),
         Some(1),
-        "spec §3.4: the file leads with version = 1"
+        "the file leads with version = 1"
     );
 
     let table = |value: &toml::Value, field: &str, id: &str| -> String {
@@ -121,11 +121,7 @@ fn writes_the_builtin_config_to_stdout_and_exits_zero() {
     let output = run(&["config", "defaults"], None);
     let patterns = parse(&stdout_of(&output));
 
-    assert_eq!(
-        patterns.len(),
-        22,
-        "spec §4: every built-in pattern is printed"
-    );
+    assert_eq!(patterns.len(), 22, "every built-in pattern is printed");
 
     let ids: Vec<&str> = patterns.iter().map(|pattern| pattern.id.as_str()).collect();
     assert_eq!(
@@ -140,7 +136,7 @@ fn writes_the_builtin_config_to_stdout_and_exits_zero() {
     );
 
     let unique: BTreeSet<&str> = ids.iter().copied().collect();
-    assert_eq!(unique.len(), ids.len(), "spec §3.4: ids are unique");
+    assert_eq!(unique.len(), ids.len(), "ids are unique");
 
     for pattern in &patterns {
         assert!(
@@ -153,8 +149,8 @@ fn writes_the_builtin_config_to_stdout_and_exits_zero() {
             "{}: the regex is written on one line",
             pattern.id
         );
-        // The pairing the config model enforces on load (spec §3.4): reading it
-        // here names the pattern instead of a parse error later.
+        // The pairing the config model enforces on load: reading it here names
+        // the pattern instead of a parse error later.
         assert_eq!(
             pattern.target == "trailer",
             pattern.key.is_some(),
@@ -166,9 +162,9 @@ fn writes_the_builtin_config_to_stdout_and_exits_zero() {
 
 #[test]
 fn output_carries_no_header_comment() {
-    // The header comment is what `config show` adds to name the source path
-    // (spec §6). This command's source is the binary, so a `#` line here would
-    // mean the two commands had collapsed into one.
+    // The header comment is what `config show` adds to name the source path.
+    // This command's source is the binary, so a `#` line here would mean the two
+    // commands had collapsed into one.
     let text = stdout_of(&run(&["config", "defaults"], None));
 
     assert_eq!(
@@ -186,9 +182,8 @@ fn output_carries_no_header_comment() {
 
 #[test]
 fn output_is_byte_identical_with_and_without_a_config_path() {
-    // The identity half this ticket can prove: the command takes its bytes from
-    // one serializer, so an accepted-but-unused `--config` cannot change them.
-    // The matching assertion against `config create` belongs to that command.
+    // The bytes come from one serializer, so an accepted-but-unused `--config`
+    // cannot change them.
     let scratch = Scratch::new();
     let config = scratch.path.join("config.toml");
     fs::write(
@@ -207,7 +202,7 @@ fn output_is_byte_identical_with_and_without_a_config_path() {
 
 #[test]
 fn a_missing_config_path_is_ignored() {
-    // If the command resolved the config, this path would be exit 2 (spec §3.2).
+    // If the command resolved the config, this path would be exit 2.
     let scratch = Scratch::new();
     let absent = scratch.path.join("absent.toml");
     let absent = absent.to_str().expect("a utf-8 path");

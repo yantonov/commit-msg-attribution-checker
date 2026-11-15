@@ -1,6 +1,6 @@
-//! The identity half of `verify` as the binary exposes it (spec §5.2, §8
-//! criterion 12): the `--author`, `--committer` and `-v` flags are accepted,
-//! the skip note reaches stderr, and a missing `git` binary is exit 2.
+//! The identity half of `verify` as the binary exposes it: the `--author`,
+//! `--committer` and `-v` flags are accepted, the skip note reaches stderr, and
+//! a missing `git` binary is exit 2.
 //!
 //! Each test here asserts the identity half only, with a config that carries no
 //! pattern, so the report cannot decide the outcome. The report's own exit
@@ -134,9 +134,8 @@ fn the_identity_flags_are_accepted() {
 
 #[test]
 fn outside_a_repository_the_skip_is_reported_at_v() {
-    // spec §5.2 and §8 criterion 12: the identity targets are skipped, and `-v`
-    // names them. The config carries no pattern, so the skip changes no outcome
-    // and the run is clean.
+    // The identity targets are skipped, and `-v` names them. The config carries
+    // no pattern, so the skip changes no outcome and the run is clean.
     require_git();
     let scratch = Scratch::new("skip");
     let message = scratch.message();
@@ -214,9 +213,9 @@ fn inside_a_repository_with_a_committer_nothing_is_skipped() {
 
 #[test]
 fn a_missing_git_binary_is_exit_2_and_not_a_skip() {
-    // spec §5.2: the tool shells out, so no binary is an I/O error. An empty
-    // `PATH` is the only way to reach that from a test without uninstalling git;
-    // the message file and config are given, so the failure is git's.
+    // The tool shells out, so no binary is an I/O error. An empty `PATH` is the
+    // only way to reach that from a test without uninstalling git; the message
+    // file and config are given, so the failure is git's.
     let scratch = Scratch::new("missing-git");
     let message = scratch.message();
     let empty = scratch.join("empty-path");

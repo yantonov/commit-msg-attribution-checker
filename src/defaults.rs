@@ -1,38 +1,34 @@
-//! The built-in pattern registry (spec §4).
+//! The built-in pattern registry.
 //!
 //! One list of records, and everything else derives from it: `config defaults`
 //! and `config create` serialize it, and [`default_patterns`] parses that same
-//! serialized text back into the list the resolver falls back to (spec §10).
-//! A second hand-written copy of the patterns, or a TOML string literal, would
-//! let the printed file and the shipped patterns drift apart.
+//! serialized text back into the list the resolver falls back to. A second
+//! hand-written copy of the patterns, or a TOML string literal, would let the
+//! printed file and the shipped patterns drift apart.
 
-// Reachable once `config defaults` and `config create` land; clippy runs with
-// -D warnings, so the module stays quiet until then.
+// clippy runs with -D warnings.
 #![allow(dead_code)]
 
 use serde::Serialize;
 
 use crate::config::{Config, Target};
 
-/// Emitted as `version = 1`. Informational in v1 (spec §3.4), but shown so a
-/// created file matches the schema the spec documents.
+/// Emitted as `version = 1`, so a created file matches the documented schema.
 const VERSION: u32 = 1;
 
-/// One default pattern, in the shape the spec table prints it: `id`, `key`,
-/// `regex`, `description`, plus the `target` the table columns imply.
+/// One default pattern: `id`, `key`, `regex`, `description`, plus the `target`.
 #[derive(Debug, Clone, Copy, Serialize)]
 struct DefaultPattern {
     id: &'static str,
     description: &'static str,
     target: Target,
     /// Only trailer patterns carry a key, because the config model rejects a
-    /// key on any other target (spec §3.4). Skipping `None` keeps every
-    /// emitted record loadable.
+    /// key on any other target. Skipping `None` keeps every emitted record
+    /// loadable.
     #[serde(skip_serializing_if = "Option::is_none")]
     key: Option<&'static str>,
-    /// Held as the spec's text rather than a compiled `Regex`: the config model
-    /// compiles on load, and a compiled regex cannot be written back as the
-    /// source the spec documents.
+    /// The regex source, not a compiled `Regex`: the config model compiles on
+    /// load, and the emitted file has to carry text a user can read and edit.
     regex: &'static str,
 }
 
@@ -40,15 +36,14 @@ struct DefaultPattern {
 #[derive(Serialize)]
 struct DefaultsFile {
     version: u32,
-    /// Serialized as a TOML array of tables, `[[pattern]]` (spec §3.4).
     #[serde(rename = "pattern")]
     pattern: &'static [DefaultPattern],
 }
 
-/// The registry in spec order, grouped by the spec's subsections so the
-/// emitted file can be compared against the tables one at a time.
+/// The registry, grouped so the emitted file can be compared against one block
+/// at a time.
 const DEFAULT_PATTERNS: &[DefaultPattern] = &[
-    // §4.1 Attribution trailers that name a known AI identity.
+    // Attribution trailers that name a known AI identity.
     DefaultPattern {
         id: "co-authored-by.claude",
         description: "Co-authored-by trailer naming Claude",
@@ -105,7 +100,7 @@ const DEFAULT_PATTERNS: &[DefaultPattern] = &[
         key: Some("co-authored-by"),
         regex: r"(?i)\bgemini\b",
     },
-    // §4.2 Trailers that carry only attribution: any non-empty value matches.
+    // Trailers that carry only attribution: any non-empty value matches.
     DefaultPattern {
         id: "assisted-by",
         description: "Assisted-by trailer recording assistance",
@@ -134,7 +129,7 @@ const DEFAULT_PATTERNS: &[DefaultPattern] = &[
         key: Some("made-with"),
         regex: r"\S",
     },
-    // §4.3 Provenance keys.
+    // Provenance keys.
     DefaultPattern {
         id: "claude-session",
         description: "Claude session reference",
@@ -149,8 +144,8 @@ const DEFAULT_PATTERNS: &[DefaultPattern] = &[
         key: Some("amp-thread-id"),
         regex: r"^https?://ampcode\.com/",
     },
-    // §4.4 Free-form footer: three records, because each carries its own
-    // second signal (emoji, a known tool or model, a URL).
+    // Free-form footer: three records, because each carries its own second
+    // signal (emoji, a known tool or model, a URL).
     DefaultPattern {
         id: "free-form-footer.emoji",
         description: "Robot-marked attribution footer",
@@ -172,15 +167,15 @@ const DEFAULT_PATTERNS: &[DefaultPattern] = &[
         key: None,
         regex: r"(?i)^\s*(?:generated|made|written|created|implemented|assisted)[ -]+(?:with|by|using)[: ]+.*https?://",
     },
-    // §4.5 Aider decoration.
+    // Aider decoration.
     DefaultPattern {
         id: "aider.author-name",
         description: "Aider author-name decoration",
         target: Target::Author,
         key: None,
-        // Not anchored: spec §5.2 renders an ident as `Name <email>`, so an
-        // end anchor would never land on the decoration and the pattern could
-        // not fire on a real ident.
+        // Not anchored: an ident is rendered `Name <email>`, so an end anchor
+        // would never land on the decoration and the pattern could not fire on
+        // a real ident.
         regex: r"(?i)\(aider\)",
     },
     DefaultPattern {
@@ -197,7 +192,7 @@ const DEFAULT_PATTERNS: &[DefaultPattern] = &[
         key: None,
         regex: r"(?i)^aider\s*:",
     },
-    // §4.6 Agent identity in author or committer.
+    // Agent identity in author or committer.
     DefaultPattern {
         id: "author.agent-identity",
         description: "Agent email identity as author",
@@ -228,7 +223,7 @@ pub fn defaults_toml() -> String {
     .expect("the default registry serializes to TOML")
 }
 
-/// The built-in patterns as the resolver's fallback (spec §3.2 step 4).
+/// The built-in patterns as the resolver's fallback.
 ///
 /// Built by parsing the emitted TOML, so the running list and the file a user
 /// receives are the same records, and a record that would not survive the
@@ -241,7 +236,7 @@ pub fn default_patterns() -> Config {
 mod tests {
     use super::*;
 
-    /// The id set, in registry order: spec §4.1 to §4.6, table by table.
+    /// The id set, in registry order.
     const EXPECTED_IDS: &[&str] = &[
         "co-authored-by.claude",
         "co-authored-by.codex",
@@ -284,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_is_exactly_the_spec_id_set_in_order() {
+    fn registry_is_exactly_the_expected_id_set_in_order() {
         // Exact equality rather than a subset check: an added or dropped
         // pattern changes the shipped behaviour, so it must break this test.
         assert_eq!(DEFAULT_PATTERNS.len(), 22);
@@ -303,8 +298,8 @@ mod tests {
 
     #[test]
     fn every_pattern_has_a_description() {
-        // spec §4: the description prints in the rejection message, so an empty
-        // one leaves the user without a reason.
+        // The description prints in the rejection message, so an empty one
+        // leaves the user without a reason.
         for record in DEFAULT_PATTERNS {
             assert!(
                 !record.description.trim().is_empty(),
@@ -324,8 +319,8 @@ mod tests {
 
     #[test]
     fn free_form_footer_is_three_records() {
-        // spec §4.4: one record per second signal, not one record for the
-        // phrase, so a report names why the line matched.
+        // One record per second signal, not one record for the phrase, so a
+        // report names why the line matched.
         let footer: Vec<&str> = DEFAULT_PATTERNS
             .iter()
             .map(|record| record.id)
@@ -353,9 +348,9 @@ mod tests {
 
     #[test]
     fn bare_word_identities_still_match() {
-        // spec §4.1: Aider, Amp and Gemini publish no domain to anchor on, so
-        // the tool over-matches on the bare word on purpose. Those values carry
-        // no email, and must still match.
+        // Aider, Amp and Gemini publish no domain to anchor on, so the tool
+        // over-matches on the bare word on purpose. Those values carry no email,
+        // and must still match.
         let config = default_patterns();
         for (id, value) in [
             ("co-authored-by.aider", "Aider"),
@@ -410,7 +405,7 @@ mod tests {
 
         assert!(
             text.starts_with("version = 1\n"),
-            "the schema example in spec §3.4 leads with version = 1:\n{text}"
+            "the schema example leads with version = 1:\n{text}"
         );
         assert_eq!(
             text.matches("[[pattern]]").count(),
@@ -421,8 +416,8 @@ mod tests {
 
     #[test]
     fn every_trailer_pattern_has_a_key_and_no_other_pattern_does() {
-        // The config model enforces this pairing on load (spec §3.4); asserting
-        // it here names the offending record instead of a parse error.
+        // The config model enforces this pairing on load; asserting it here
+        // names the offending record instead of a parse error.
         for record in DEFAULT_PATTERNS {
             assert_eq!(
                 record.target == Target::Trailer,

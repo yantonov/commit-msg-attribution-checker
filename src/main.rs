@@ -71,7 +71,8 @@ fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) if err.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
-            // spec §6: a bare `config` lists the subcommands on stderr, where clap would use stdout.
+            // A bare `config` lists the subcommands on stderr, where clap would
+            // use stdout.
             eprint!("{err}");
             return ExitCode::from(2);
         }

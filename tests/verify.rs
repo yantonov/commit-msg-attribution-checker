@@ -1,15 +1,14 @@
-//! `verify` as the binary exposes it (spec §5.4, §6, §8): the report block on
-//! stdout with exit 1, silence with exit 0, one stderr message with exit 2, and
-//! nothing else leaving the process.
+//! `verify` as the binary exposes it: the report block on stdout with exit 1,
+//! silence with exit 0, one stderr message with exit 2, and nothing else leaving
+//! the process.
 //!
 //! Every test spawns the real binary in a scratch directory, with
 //! `XDG_CONFIG_HOME`/`HOME` pointed at that directory and the config override
-//! removed. A test that is about a shipped pattern passes no `--config`, so
-//! spec §3.2 step 4 applies the built-ins; the tests that are about resolution
-//! pass `--config` or the variable. No run reaches the machine's own config
-//! path. Identity comes from `--author`/`--committer` except in the tests about
-//! the repository probe, so no test depends on the git config of the machine it
-//! runs on.
+//! removed. A test that is about a shipped pattern passes no `--config`, so the
+//! built-in defaults apply; the tests that are about resolution pass `--config`
+//! or the variable. No run reaches the machine's own config path. Identity comes
+//! from `--author`/`--committer` except in the tests about the repository probe,
+//! so no test depends on the git config of the machine it runs on.
 
 use std::env;
 use std::fs;
@@ -19,7 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
 /// The two flags that make the identity independent of the machine, so a test
@@ -104,9 +103,9 @@ fn args(message: &Path, extra: &[&str]) -> Vec<String> {
 }
 
 fn run_verify(scratch: &Scratch, message: &Path, extra: &[&str]) -> Output {
-    // No `--config`: the scratch `XDG_CONFIG_HOME` holds no file, so spec §3.2
-    // step 4 applies the shipped patterns. A user file would replace them
-    // (spec §3.3), and a test about a pattern needs the registry that ships it.
+    // No `--config`: the scratch `XDG_CONFIG_HOME` holds no file, so the built-in
+    // defaults apply. A user file would replace them, and a test about a pattern
+    // needs the registry that ships it.
     let owned = args(message, extra);
     let borrowed: Vec<&str> = owned.iter().map(String::as_str).collect();
     run(&scratch.path, scratch, &borrowed, None, None)
@@ -120,7 +119,7 @@ fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).expect("stderr is utf-8")
 }
 
-/// Assert a clean run: exit 0 and not one byte on stdout (spec §5.4).
+/// Assert a clean run: exit 0 and not one byte on stdout.
 fn assert_clean(output: &Output) {
     let notes = stderr(output);
     assert_eq!(output.status.code(), Some(0), "stderr: {notes}");
@@ -170,7 +169,6 @@ fn outside_a_repository(name: &str) -> Scratch {
     scratch
 }
 
-// spec §8 criterion 1
 #[test]
 fn a_claude_co_author_trailer_reports_and_exits_1() {
     let scratch = Scratch::new("claude");
@@ -211,7 +209,6 @@ fn a_claude_co_author_trailer_reports_and_exits_1() {
     );
 }
 
-// spec §8 criterion 2
 #[test]
 fn a_human_co_author_is_clean() {
     let scratch = Scratch::new("human");
@@ -223,7 +220,6 @@ fn a_human_co_author_is_clean() {
     assert_clean(&run_verify(&scratch, &message, HUMAN_IDENT));
 }
 
-// spec §8 criterion 3
 #[test]
 fn three_attribution_lines_report_three_matches() {
     let scratch = Scratch::new("three");
@@ -253,8 +249,8 @@ fn three_attribution_lines_report_three_matches() {
     );
 }
 
-// spec §8 criterion 4, first half: a `#` in the first column is not a message
-// line, so the trailer it shows cannot match.
+// A `#` in the first column is not a message line, so the trailer it shows
+// cannot match.
 #[test]
 fn a_comment_line_is_clean() {
     let scratch = Scratch::new("comment");
@@ -269,9 +265,9 @@ fn a_comment_line_is_clean() {
     assert_clean(&run_verify(&scratch, &commented, HUMAN_IDENT));
 }
 
-// spec §8 criterion 4, second half: an indented attribution is not a comment
-// line (§5.1), but §5.2's trailer expression is anchored at the line start, so
-// it has no trailer shape and no shipped pattern claims it. The line is clean.
+// An indented attribution is not a comment line, but the trailer expression is
+// anchored at the line start, so it has no trailer shape and no shipped pattern
+// claims it. The line is clean.
 #[test]
 fn an_indented_co_author_trailer_is_clean() {
     let scratch = Scratch::new("indented");
@@ -288,7 +284,7 @@ fn an_indented_co_author_trailer_is_clean() {
 
 // The same leading spaces without the `#`, so the case above is read as what it
 // is: the trailer shape is what decides, and a leading space is enough to lose
-// it. §5.1's comment rule never has to be invoked for this line.
+// it. The comment rule never has to be invoked for this line.
 #[test]
 fn an_indented_co_author_trailer_carries_no_trailer_shape() {
     let scratch = Scratch::new("indented-trailer");
@@ -303,7 +299,6 @@ fn an_indented_co_author_trailer_carries_no_trailer_shape() {
     assert_clean(&run_verify(&scratch, &indented, HUMAN_IDENT));
 }
 
-// spec §8 criterion 5
 #[test]
 fn prose_about_a_build_is_clean_and_the_two_attribution_footers_report() {
     let scratch = Scratch::new("footer");
@@ -327,9 +322,9 @@ fn prose_about_a_build_is_clean_and_the_two_attribution_footers_report() {
     }
 }
 
-// spec §8 criterion 6, asserted through the binary as a regression on the
-// engine's report: the trailer gate must not let the footer patterns report the
-// same attribution a second time.
+// Asserted through the binary as a regression on the engine's report: the
+// trailer gate must not let the footer patterns report the same attribution a
+// second time.
 #[test]
 fn an_assisted_by_trailer_reports_exactly_one_match() {
     let scratch = Scratch::new("assisted-by");
@@ -357,7 +352,6 @@ fn an_assisted_by_trailer_reports_exactly_one_match() {
     );
 }
 
-// spec §8 criterion 7
 #[test]
 fn an_aider_subject_reports_the_subject_pattern() {
     let scratch = Scratch::new("aider-subject");
@@ -377,7 +371,6 @@ fn an_aider_subject_reports_the_subject_pattern() {
     );
 }
 
-// spec §8 criterion 8
 #[test]
 fn an_empty_message_and_a_comment_only_message_are_clean() {
     let scratch = Scratch::new("empty");
@@ -394,7 +387,6 @@ fn an_empty_message_and_a_comment_only_message_are_clean() {
     }
 }
 
-// spec §8 criterion 12
 #[test]
 fn outside_a_repository_a_clean_message_exits_0() {
     let scratch = outside_a_repository("outside-clean");
@@ -404,7 +396,6 @@ fn outside_a_repository_a_clean_message_exits_0() {
     assert_clean(&run_verify(&scratch, &message, &[]));
 }
 
-// spec §8 criterion 12
 #[test]
 fn outside_a_repository_a_matching_message_exits_1() {
     let scratch = outside_a_repository("outside-match");
@@ -428,7 +419,6 @@ fn outside_a_repository_a_matching_message_exits_1() {
     );
 }
 
-// spec §8 criterion 12
 #[test]
 fn outside_a_repository_v_names_both_skipped_targets_on_stderr() {
     let scratch = outside_a_repository("outside-verbose");
@@ -449,8 +439,8 @@ fn outside_a_repository_v_names_both_skipped_targets_on_stderr() {
     );
 }
 
-// The criterion 12 half that a match makes checkable: `-v` must not touch the
-// report, because a hook log and a CI log show different streams.
+// The half that a match makes checkable: `-v` must not touch the report,
+// because a hook log and a CI log show different streams.
 #[test]
 fn v_never_changes_stdout() {
     let scratch = outside_a_repository("verbose-match");
@@ -466,7 +456,7 @@ fn v_never_changes_stdout() {
     assert_eq!(verbose.status.code(), Some(1), "{}", stderr(&verbose));
     assert_eq!(
         quiet.stdout, verbose.stdout,
-        "spec §5.4: the report is the report, with or without -v"
+        "the report is the report, with or without -v"
     );
     assert!(stderr(&quiet).is_empty(), "{}", stderr(&quiet));
     assert!(
@@ -583,7 +573,7 @@ fn json_body(output: &Output) -> String {
 }
 
 /// Assert the one match-document shape a match must have: a top-level object,
-/// one entry, and the five keys spec §5.3 lists, in that order.
+/// one entry, and the five keys of a match, in a fixed order.
 fn assert_one_match_document(document: &str) {
     assert!(
         document.starts_with("{\"matches\":["),
@@ -615,8 +605,8 @@ fn assert_one_match_document(document: &str) {
 
 #[test]
 fn json_writes_the_match_as_a_document_and_exits_1() {
-    // spec §5.4: `--json` writes the matches as JSON. This is the flag that
-    // used to be refused, so the test is the same fixture with the new outcome.
+    // `--json` writes the matches as JSON. This is the flag that used to be
+    // refused, so the test is the same fixture with the new outcome.
     let scratch = Scratch::new("json");
     let message = scratch.message(
         "json",
@@ -686,7 +676,7 @@ fn json_reports_one_object_per_match() {
             "{id}: {document}"
         );
     }
-    // spec §5.3's line numbers, so the document is the report and not a summary.
+    // The message line numbers, so the document is the report and not a summary.
     for line in ["\"line\":3}", "\"line\":4}", "\"line\":5}"] {
         assert!(document.contains(line), "{line}: {document}");
     }
@@ -694,7 +684,7 @@ fn json_reports_one_object_per_match() {
 
 #[test]
 fn json_and_the_human_block_agree_on_the_exit_status() {
-    // spec §5.4: "Exit codes do not change". Both formats over the same bytes.
+    // The exit codes do not change. Both formats over the same bytes.
     let scratch = Scratch::new("json-status");
     let ident = [
         "--author",
@@ -746,8 +736,8 @@ fn json_of_a_clean_message_is_an_empty_document_and_exits_0() {
 
 #[test]
 fn json_v_keeps_the_skip_notes_off_stdout() {
-    // spec §6: every diagnostic goes to stderr, so `-v` cannot corrupt the
-    // document a consumer parses.
+    // Every diagnostic goes to stderr, so `-v` cannot corrupt the document a
+    // consumer parses.
     let scratch = outside_a_repository("json-verbose");
     let message = scratch.message(
         "json-verbose",
@@ -769,8 +759,6 @@ fn json_v_keeps_the_skip_notes_off_stdout() {
 
 #[test]
 fn json_writes_nothing_to_stdout_when_the_message_file_is_missing() {
-    // Done when: "An error path writes nothing to stdout, so JSON consumers
-    // never see a partial document."
     let scratch = Scratch::new("json-missing-message");
     let absent = scratch.join("does-not-exist.txt");
 
@@ -818,8 +806,8 @@ fn json_writes_nothing_to_stdout_when_the_config_is_broken() {
 
 #[test]
 fn json_of_an_identity_match_carries_a_null_line() {
-    // spec §5.3: an identity has no message line, and the key stays present so a
-    // consumer can rely on a stable set.
+    // An identity has no message line, and the key stays present so a consumer
+    // can rely on a stable set.
     let scratch = Scratch::new("json-identity");
     let message = scratch.message("json-identity", "Add the parser\n");
 
@@ -861,16 +849,16 @@ fn json_escapes_a_value_that_carries_json_metacharacters() {
         document.contains("\"value\":\"Generated with Claude \\\"quoted\\\" \\\\ backslash\""),
         "{document}"
     );
-    // Crude but exact for this fixture: the document holds no raw quote inside a
-    // value, and the counts of the escaped forms are what the input had.
+    // Exact for this fixture: the document holds no raw quote inside a value, and
+    // the counts of the escaped forms are what the input had.
     assert_eq!(document.matches("\\\"").count(), 2, "{document}");
     assert_eq!(document.matches("\\\\").count(), 1, "{document}");
 }
 
 #[test]
 fn the_environment_variable_config_is_used() {
-    // spec §3.2 step 2, through `verify`: no `--config`, so the environment
-    // variable decides, and a list with one pattern lets Claude through.
+    // No `--config`, so the environment variable decides, and a list with one
+    // pattern lets Claude through.
     let scratch = Scratch::new("env-config");
     let message = scratch.message(
         "env-config",
@@ -893,10 +881,10 @@ fn the_environment_variable_config_is_used() {
 
 #[test]
 fn the_defaults_apply_when_no_config_file_exists() {
-    // spec §3.2 step 4, and the path every test above takes: `XDG_CONFIG_HOME`
-    // points at an empty scratch directory, so no file can be found and the
-    // shipped patterns decide. This is what makes the tests above independent of
-    // the machine's own config.
+    // The path every test above takes: `XDG_CONFIG_HOME` points at an empty
+    // scratch directory, so no file can be found and the shipped patterns
+    // decide. This is what makes the tests above independent of the machine's
+    // own config.
     let scratch = Scratch::new("defaults");
     let message = scratch.message(
         "defaults",
@@ -917,9 +905,9 @@ fn the_defaults_apply_when_no_config_file_exists() {
 
 #[test]
 fn a_config_flag_list_is_the_whole_list() {
-    // spec §3.3: the file replaces the shipped patterns. A one-pattern file that
-    // says nothing about Claude therefore lets the trailer through, which is
-    // also how a test knows `--config` reached the command.
+    // The file replaces the shipped patterns. A one-pattern file that says
+    // nothing about Claude therefore lets the trailer through, which is also how
+    // a test knows `--config` reached the command.
     let scratch = Scratch::new("flag-config");
     let message = scratch.message(
         "flag-config",
@@ -943,8 +931,8 @@ fn a_config_flag_list_is_the_whole_list() {
 
 #[test]
 fn the_author_flag_is_what_the_author_target_tests() {
-    // spec §5.2: the flag overrides `git var`. Running inside the scratch dir
-    // with both flags means no git call happens at all.
+    // The flag overrides `git var`. Running inside the scratch dir with both
+    // flags means no git call happens at all.
     let scratch = Scratch::new("author-flag");
     let message = scratch.message("author-flag", "Add the parser\n");
 

@@ -1,4 +1,5 @@
 ## Active
+- [>] Remove comments that restate the code and spec references from src and tests #p7hfs
 
 ## Closed
 - [x] App placeholder: cargo scaffold #app-placeholder

@@ -1,5 +1,5 @@
-//! Dogfooding (spec §2, §4.4): this repository's own commit prose, replayed
-//! through `verify` with the built-in defaults.
+//! Dogfooding: this repository's own commit prose, replayed through `verify`
+//! with the built-in defaults.
 //!
 //! The point is false positives, not acceptance criteria. This project's
 //! messages name Claude, Codex, Cursor and Amp while discussing the pattern
@@ -8,11 +8,11 @@
 //! `git log`, so a rewritten history cannot quietly remove the evidence and a
 //! fresh clone still runs the same fixtures.
 //!
-//! Each fixture is written to a scratch file and checked with no `--config`
-//! and an `XDG_CONFIG_HOME` inside the scratch directory, so spec §3.2 step 4
-//! applies the shipped defaults and the developer's own config file cannot
-//! decide the result. Identity comes from the flags, so the machine's git
-//! config cannot fire an identity pattern either.
+//! Each fixture is written to a scratch file and checked with no `--config` and
+//! an `XDG_CONFIG_HOME` inside the scratch directory, so the shipped defaults
+//! apply and the developer's own config file cannot decide the result. Identity
+//! comes from the flags, so the machine's git config cannot fire an identity
+//! pattern either.
 
 mod support;
 
@@ -26,11 +26,11 @@ use support::{hook_script, shell_command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_commit-msg-attribution-checker");
 
-/// Environment variable naming a config file (spec §3.1).
+/// Environment variable naming a config file.
 const ENV_CONFIG: &str = "COMMIT_MSG_ATTRIBUTION_CHECKER_CONFIG";
 
 /// A plain human identity, so the `author` and `committer` targets cannot match
-/// (spec §4.6) and the message is the only thing under test.
+/// and the message is the only thing under test.
 const HUMAN_IDENT: &[&str] = &[
     "--author",
     "Ada Lovelace <ada@example.com>",
@@ -52,7 +52,7 @@ acceptance criteria.
 /// Commit `495e3673cdd5c41373d5c6d0a28846061373fea8`, "Add backlog: 15 tickets
 /// from the v1 spec". The backlog commit the ticket names as the second
 /// fixture; its subject carries a colon-number prefix, which is trailer-shaped
-/// but claimed by no configured trailer pattern (spec §5.2).
+/// but claimed by no configured trailer pattern.
 const BACKLOG_COMMIT: &str = "\
 Add backlog: 15 tickets from the v1 spec
 
@@ -71,8 +71,8 @@ Cursor and Amp. Renumbering leaves the ids alone, so the matching is unchanged.
 ";
 
 /// A plural that is not a tool name. The second line is footer-shaped on
-/// purpose, so it is spec §4.4's word boundaries that keep `cursors` from
-/// matching `cursor`, not the shape of the sentence.
+/// purpose, so it is the word boundaries that keep `cursors` from matching
+/// `cursor`, not the shape of the sentence.
 const PROSE_PLURALS: &str = "\
 Cope with amp in the parser
 
@@ -80,8 +80,8 @@ The parser holds two cursors, and a body line that says amp is prose.
 Made with cursors, which is not the tool the registry names.
 ";
 
-/// Prose that quotes the footer rules of spec §4.4: the clean example lines
-/// appear inside a sentence, not at the start of a line.
+/// Prose that quotes the footer rules: the clean example lines appear inside a
+/// sentence, not at the start of a line.
 const PROSE_FOOTER_RULES: &str = "\
 Pin the footer rules in the spec
 
@@ -89,8 +89,8 @@ A line such as generated with an unknown tool stays clean, because the phrase
 alone is not a marker. The spec keeps that gap on purpose.
 ";
 
-/// Prose that quotes an indented trailer, which spec §5.2 gives no trailer
-/// shape and no shipped pattern claims (§8 criterion 4).
+/// Prose that quotes an indented trailer, which has no trailer shape and no
+/// shipped pattern claims.
 const PROSE_INDENTED_TRAILER: &str = "\
 Explain why an indented trailer is clean
 
@@ -99,7 +99,7 @@ expression gives it no trailer shape.
 ";
 
 /// Prose about the provenance key names, which are trailer keys and only match
-/// when the message carries the trailer (spec §4.3).
+/// when the message carries the trailer.
 const PROSE_PROVENANCE_KEYS: &str = "\
 Document the provenance keys
 
@@ -130,31 +130,31 @@ const LEGITIMATE: &[(&str, &str)] = &[
 ];
 
 /// A real attribution footer, to prove the checks below are not passing because
-/// `verify` has stopped matching anything (spec §4.4).
+/// `verify` has stopped matching anything.
 const ATTRIBUTED: &str = "Add the parser\n\nGenerated with Claude Code\n";
 
-/// The pattern the positive control must name (spec §4.4).
+/// The pattern the positive control must name.
 const FOOTER_PATTERN: &str = "free-form-footer.tool";
 
-/// A line shaped like a denial. spec §4.4 requires a second signal and names a
-/// known tool or model as one, so a line that starts with `Written by` and names
-/// a tool matches by construction; the phrase alone does not. Pinned below as
-/// the documented trade-off, not as a defect of this build.
+/// A line shaped like a denial. A footer needs a second signal and a known tool
+/// or model is one, so a line that starts with `Written by` and names a tool
+/// matches by construction; the phrase alone does not. Pinned below as the
+/// documented trade-off, not as a defect of this build.
 const DENIAL_SENTENCE: &str = "\
 Fix the build
 
 Written by hand, with no Copilot involved.
 ";
 
-/// A URL is the third second signal of spec §4.4, so a build note that carries
-/// one at the start of a line matches whatever tool it names.
+/// A URL is the third second signal, so a build note that carries one at the
+/// start of a line matches whatever tool it names.
 const BUILD_NOTE_WITH_URL: &str = "\
 Fix the build
 
 Made by Nix, per https://nixos.org/manual.
 ";
 
-// The pattern the sentences above report (spec §4.4).
+// The pattern the sentences above report.
 const FOOTER_TOOL_PATTERN: &str = "free-form-footer.tool";
 
 /// A scratch directory under the system temp dir: no extra crate, and no test
@@ -194,8 +194,8 @@ impl Drop for Scratch {
 }
 
 /// The environment every child gets: the config base points into the scratch
-/// directory and the override is removed, so resolution of spec §3.2 can only
-/// reach the built-in defaults.
+/// directory and the override is removed, so resolution can only reach the
+/// built-in defaults.
 fn isolate(command: &mut Command, scratch: &Scratch) {
     command
         .env("HOME", scratch.join("home"))
@@ -220,8 +220,8 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-// spec §2 and §4.4 at the repository's own level: the messages this project
-// writes name tools in prose, and every one of them is clean.
+// The messages this project writes name tools in prose, and every one of them
+// is clean.
 #[test]
 fn this_repository_s_messages_and_prose_are_clean() {
     let scratch = Scratch::new("legitimate");
@@ -237,7 +237,7 @@ fn this_repository_s_messages_and_prose_are_clean() {
         );
         assert!(
             output.stdout.is_empty(),
-            "{name}: a clean message writes nothing (spec §5.4): {}",
+            "{name}: a clean message writes nothing: {}",
             stdout(&output)
         );
     }
@@ -245,7 +245,7 @@ fn this_repository_s_messages_and_prose_are_clean() {
 
 // The same binary and the same config reject a footer that names a tool, so the
 // clean verdicts above are a decision about these messages and not a check that
-// has stopped matching (spec §5.3).
+// has stopped matching.
 #[test]
 fn the_probes_are_checked_against_the_live_pattern_list() {
     let scratch = Scratch::new("control");
@@ -276,8 +276,8 @@ fn installed_hook() -> Option<PathBuf> {
     hook.is_file().then_some(hook)
 }
 
-// spec §7 against the real checkout: the installed hook is byte for byte what
-// the README snippet becomes when the built binary is substituted.
+// Against the real checkout: the installed hook is byte for byte what the
+// README snippet becomes when the built binary is substituted.
 #[test]
 fn the_installed_hook_is_the_documented_snippet() {
     let Some(hook) = installed_hook() else {
@@ -288,7 +288,7 @@ fn the_installed_hook_is_the_documented_snippet() {
     assert_eq!(
         on_disk,
         hook_script(&shell_command(Path::new(BIN))),
-        "{} must be spec §7's snippet with this build's binary resolved",
+        "{} must be the documented snippet with this build's binary resolved",
         hook.display()
     );
 }
@@ -333,11 +333,11 @@ fn the_installed_hook_accepts_this_repository_s_messages() {
     }
 }
 
-// The documented over-match of spec §4.4, pinned so a future edit to the footer
-// patterns has to change this test on purpose. A line that begins with an
-// attribution verb and names a tool matches even when the sentence denies it,
-// because the second signal alone decides; the rules say nothing about
-// negation. Weakening it is a spec §4 change, not a fix in the engine.
+// The documented over-match, pinned so a future edit to the footer patterns has
+// to change this test on purpose. A line that begins with an attribution verb
+// and names a tool matches even when the sentence denies it, because the second
+// signal alone decides; the rules say nothing about negation. Weakening it is a
+// pattern-set change, not a fix in the engine.
 #[test]
 fn a_denial_sentence_matches_on_its_second_signal() {
     let scratch = Scratch::new("denial");
@@ -346,7 +346,7 @@ fn a_denial_sentence_matches_on_its_second_signal() {
     assert_eq!(
         output.status.code(),
         Some(1),
-        "spec §4.4: phrase plus tool name is a match, whatever the sentence says\n{}",
+        "phrase plus tool name is a match, whatever the sentence says\n{}",
         stdout(&output)
     );
     assert!(
@@ -356,8 +356,8 @@ fn a_denial_sentence_matches_on_its_second_signal() {
     );
 }
 
-// The same over-match through spec §4.4's third signal, so the pinned behaviour
-// is the pattern's rule and not one alternation of it.
+// The same over-match through the third signal, so the pinned behaviour is the
+// pattern's rule and not one alternation of it.
 #[test]
 fn a_build_note_with_a_url_matches_on_the_url_signal() {
     let scratch = Scratch::new("url");
@@ -366,7 +366,7 @@ fn a_build_note_with_a_url_matches_on_the_url_signal() {
     assert_eq!(
         output.status.code(),
         Some(1),
-        "spec §4.4: a URL after the phrase is the third second signal\n{}",
+        "a URL after the phrase is the third second signal\n{}",
         stdout(&output)
     );
     assert!(

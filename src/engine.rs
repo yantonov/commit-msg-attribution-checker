@@ -1,48 +1,43 @@
-//! The match engine (spec §5.2, §5.3): a loaded config and a parsed message
-//! in, the ordered match list out.
+//! The match engine: a loaded config and a parsed message in, the ordered match
+//! list out.
 //!
 //! One rule shapes this module: the trailer gate. A trailer pattern runs first
 //! on every line, and a line it matches is closed to the `line` and `subject`
-//! patterns, so one attribution on one line is reported once (spec §4.4,
-//! §8 criterion 6). The gate is a trailer *match*, not trailer *shape*, which
-//! is why `aider: fix validation` still reaches `aider.subject` (spec §5.2).
+//! patterns, so one attribution on one line is reported once. The gate is a
+//! trailer *match*, not trailer *shape*, which is why `aider: fix validation`
+//! still reaches `aider.subject`.
 //!
 //! Regexes arrive compiled from [`Config`], and nothing here shells out: v1
 //! implements the trailer parser itself, so matching needs no repository and no
-//! git binary (spec §5.2). An identity value is handed in already resolved, by
+//! git binary. An identity value is handed in already resolved, by
 //! [`crate::identity`], so this module still runs no git.
 
 use crate::config::{Config, Pattern, Target};
 use crate::identity::Identity;
 use crate::message::{Line, Message};
 
-/// One recorded match (spec §5.3).
+/// One recorded match.
 ///
-/// The fields are exactly what the spec §5.4 block prints, so the renderer never
-/// reads back into the config or the message: `id` and `description` name and
-/// explain the pattern, `target` and `trailer_key` build the
-/// `(line N, trailer KEY)` position, `value` is the text the regex was tested
-/// against, and `line` is the message line number.
+/// The fields are what the report block prints, so the renderer never reads back
+/// into the config or the message.
 ///
-/// `trailer_key` is the key as the *config* spells it, because spec §5.4 prints
+/// `trailer_key` is the key as the *config* spells it, because the block prints
 /// `trailer co-authored-by` for a message line written `Co-authored-by:`. The
 /// target is `trailer` either way; the key is the extra word the block shows.
 ///
 /// `line` is `None` for an identity match, because `author` and `committer` are
-/// commit metadata and occupy no line of the message (spec §5.2, §5.4). The
-/// block then prints the bare target, `(author)`, with no position, rather than
-/// a placeholder number.
+/// commit metadata and occupy no line of the message. The block then prints the
+/// bare target, `(author)`, with no position, rather than a placeholder number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Match {
     pub id: String,
     pub description: String,
     pub target: Target,
     /// The trailer value for a `trailer` pattern, the whole line for `line` and
-    /// `subject`, and the rendered `Name <email>` for an identity pattern
-    /// (spec §5.2).
+    /// `subject`, and the rendered `Name <email>` for an identity pattern.
     pub value: String,
-    /// 1-based and counted over the whole file, comment lines included
-    /// (spec §5.3). `None` when the match has no message line.
+    /// The message line number, 1-based and counted over the whole file, comment
+    /// lines included. `None` when the match has no message line.
     pub line: Option<usize>,
     /// `None` for a non-trailer pattern.
     pub trailer_key: Option<String>,
@@ -66,30 +61,28 @@ impl Match {
     }
 }
 
-/// Run every pattern against the message (spec §5.2).
+/// Run every pattern against the message.
 ///
 /// Records at most one match per pattern: the earliest line where it matches.
 /// Three tools credited on three lines are three different patterns, so they
-/// produce three records; one pattern that matches on two lines produces one
-/// (spec §5.3).
+/// produce three records; one pattern that matches on two lines produces one.
 ///
 /// The order is the order the engine evaluates, and it is stable, so the output
 /// block and the JSON are deterministic:
 ///
-/// 1. `author`, then `committer`, in config order within each — identity has no
-///    line to sort by, so it is reported before the message it describes;
+/// 1. `author`, then `committer`, in config order within each, because identity
+///    has no line to sort by;
 /// 2. line by line, ascending line number, over the non-comment lines;
-/// 3. within one line, config order — the order the patterns appear in the
-///    file.
+/// 3. within one line, config order.
 ///
 /// Rule 3 needs no tie-break between the targets, because the trailer gate
 /// means a line yields either trailer records or `line` and `subject` records,
-/// never both: a trailer match skips the whole rest of the line.
+/// never both.
 ///
 /// Identity is not resolved here: `author` and `committer` take their value from
-/// `git var`, which this module does not call (spec §5.2). `identity` carries
-/// the already-resolved pair, and a target whose value is skipped contributes
-/// no record.
+/// `git var`, which this module does not call. `identity` carries the
+/// already-resolved pair, and a target whose value is skipped contributes no
+/// record.
 pub fn run(config: &Config, message: &Message, identity: Option<&Identity>) -> Vec<Match> {
     let mut recorded = vec![false; config.patterns.len()];
     let mut matches = Vec::new();
@@ -97,14 +90,11 @@ pub fn run(config: &Config, message: &Message, identity: Option<&Identity>) -> V
     identity_pass(config, identity, &mut recorded, &mut matches);
 
     let subject = message.subject().map(|line| line.number);
-    // One slot per pattern, since spec §5.3 records a pattern at most once.
-    // Indexed by position rather than keyed by `id`, so the engine never hashes
-    // for it.
+    // One slot per pattern, indexed by position rather than keyed by `id`, so the
+    // engine never hashes for it.
     for line in message.lines_to_match() {
         let claimed = trailer_pass(config, line, &mut recorded, &mut matches);
 
-        // spec §5.2: a claimed line is closed to the `line` and the `subject`
-        // patterns alike, so the skip of one is the skip of the other.
         if claimed {
             continue;
         }
@@ -114,8 +104,8 @@ pub fn run(config: &Config, message: &Message, identity: Option<&Identity>) -> V
             let targeted = match pattern.target {
                 Target::Line => true,
                 Target::Subject => is_subject,
-                // `trailer` already ran in its own pass; the identity targets
-                // ran in `identity_pass` (spec §5.2).
+                // `trailer` and the identity targets already ran in their own
+                // passes.
                 Target::Trailer | Target::Author | Target::Committer => false,
             };
             if !targeted || recorded[index] || !pattern.regex.is_match(&line.text) {
@@ -137,8 +127,8 @@ pub fn run(config: &Config, message: &Message, identity: Option<&Identity>) -> V
 /// Run every `author` and `committer` pattern against its resolved value.
 ///
 /// The value is the rendered `Name <email>` for the whole target, so one value
-/// can match at most one line of a report, and a pattern is tested once
-/// (spec §5.2, §5.3). A skipped target tests nothing.
+/// can match at most one line of a report, and a pattern is tested once. A
+/// skipped target tests nothing.
 fn identity_pass(
     config: &Config,
     identity: Option<&Identity>,
@@ -149,14 +139,12 @@ fn identity_pass(
         return;
     };
 
-    // Author before committer, so two matches of the same name still report in
-    // a fixed order (spec §5.3).
+    // Author before committer, so two matches of the same name report in a fixed
+    // order.
     for (target, value) in [
         (Target::Author, &identity.author),
         (Target::Committer, &identity.committer),
     ] {
-        // spec §5.2: outside a repository the target is skipped, so it neither
-        // matches nor reports.
         let Some(text) = value.resolved() else {
             continue;
         };
@@ -172,8 +160,8 @@ fn identity_pass(
     }
 }
 
-/// The trailer pass of spec §5.2 for one line: run every trailer pattern and
-/// report whether any of them claimed the line.
+/// The trailer pass for one line: run every trailer pattern and report whether
+/// any of them claimed the line.
 ///
 /// A claim is recorded even when the matching pattern already has its record.
 /// The gate decides which targets may look at the line at all; a second
@@ -184,9 +172,8 @@ fn trailer_pass(
     recorded: &mut [bool],
     matches: &mut Vec<Match>,
 ) -> bool {
-    // No trailer shape means nothing for this pass to test, and no claim. A
-    // comment line offers no trailer either, because `#` cannot start a key
-    // (spec §5.1).
+    // A line with no trailer shape has nothing to test. A comment line offers no
+    // trailer either, because `#` cannot start a key.
     let Some(trailer) = &line.trailer else {
         return false;
     };
@@ -196,8 +183,8 @@ fn trailer_pass(
         if pattern.target != Target::Trailer {
             continue;
         }
-        // The config model rejects a trailer pattern without a key (spec §3.4),
-        // so this fallback only keeps the engine total.
+        // The config model rejects a trailer pattern without a key, so this
+        // fallback only keeps the engine total.
         let Some(key) = pattern.key.as_deref() else {
             continue;
         };
@@ -238,7 +225,7 @@ mod tests {
     }
 
     /// Run against the shipped registry, so a test asserts the patterns users
-    /// actually get (spec §4).
+    /// actually get.
     fn run_defaults(text: &str) -> Vec<Match> {
         run(&default_patterns(), &message(text), None)
     }
@@ -273,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn criterion_1_a_claude_co_author_trailer_matches() {
+    fn a_claude_co_author_trailer_matches() {
         let found = run_defaults("Subject\n\nCo-authored-by: Claude <noreply@anthropic.com>\n");
 
         assert_eq!(ids(&found), ["co-authored-by.claude"], "{found:#?}");
@@ -285,19 +272,19 @@ mod tests {
         assert_eq!(
             matched.trailer_key.as_deref(),
             Some("co-authored-by"),
-            "spec §5.4 prints the trailer key next to the target"
+            "the trailer key is printed next to the target"
         );
     }
 
     #[test]
-    fn criterion_2_a_human_co_author_does_not_match() {
+    fn a_human_co_author_does_not_match() {
         let found = run_defaults("Subject\n\nCo-authored-by: Alice <alice@example.com>\n");
 
         assert!(found.is_empty(), "{found:#?}");
     }
 
     #[test]
-    fn criterion_3_three_attribution_lines_yield_three_matches() {
+    fn three_attribution_lines_yield_three_matches() {
         let found = run_defaults(
             "Add the parser\n\n\
              Co-authored-by: Claude <noreply@anthropic.com>\n\
@@ -318,9 +305,9 @@ mod tests {
     }
 
     #[test]
-    fn criterion_5_prose_about_a_build_is_clean() {
-        // spec §4.4: the attribution phrase alone is not attribution, so none of
-        // these may report.
+    fn prose_about_a_build_is_clean() {
+        // The attribution phrase alone is not attribution, so none of these may
+        // report.
         for line in [
             "generated by the build script",
             "Created by hand",
@@ -335,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn criterion_5_made_with_cursor_matches_the_footer_target() {
+    fn made_with_cursor_matches_the_footer_target() {
         let found = run_defaults("Subject\n\nMade with Cursor\n");
 
         assert_eq!(ids(&found), ["free-form-footer.tool"], "{found:#?}");
@@ -350,7 +337,7 @@ mod tests {
     }
 
     #[test]
-    fn criterion_5_the_robot_marker_matches_even_without_a_known_tool() {
+    fn the_robot_marker_matches_even_without_a_known_tool() {
         let found = run_defaults("Subject\n\n🤖 Generated with something unknown\n");
 
         assert_eq!(ids(&found), ["free-form-footer.emoji"], "{found:#?}");
@@ -358,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn criterion_6_assisted_by_amp_reports_one_match() {
+    fn assisted_by_amp_reports_one_match() {
         let found = run_defaults("Subject\n\nAssisted-by: Amp <amp@ampcode.com>\n");
 
         assert_eq!(ids(&found), ["assisted-by"], "{found:#?}");
@@ -369,7 +356,7 @@ mod tests {
     fn the_trailer_gate_keeps_the_footer_pattern_off_a_claimed_line() {
         // `Generated-by: Cursor` is trailer shape, names a tool, and matches the
         // `generated-by` trailer pattern. Without the gate the footer pattern
-        // would report the same attribution a second time (spec §4.4, §5.2).
+        // would report the same attribution a second time.
         let config = default_patterns();
         assert!(
             pattern(&config, "free-form-footer.tool")
@@ -387,7 +374,7 @@ mod tests {
     #[test]
     fn a_gated_line_is_skipped_by_the_line_patterns_too() {
         // `Made-with: Cursor` reads as a footer as well, so the same line would
-        // report twice without the gate (spec §5.3 states the case).
+        // report twice without the gate.
         let config = default_patterns();
         assert!(
             pattern(&config, "free-form-footer.tool")
@@ -402,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn criterion_7_aider_subject_is_reported_despite_trailer_shape() {
+    fn aider_subject_is_reported_despite_trailer_shape() {
         let found = run_defaults("aider: fix validation\n");
 
         assert_eq!(ids(&found), ["aider.subject"], "{found:#?}");
@@ -430,8 +417,8 @@ mod tests {
 
     #[test]
     fn a_claimed_subject_line_is_skipped_by_the_subject_patterns() {
-        // spec §5.2: the subject skip is the same gate as the line skip, so a
-        // trailer pattern that claims the subject line closes it to both.
+        // The subject skip is the same gate as the line skip, so a trailer
+        // pattern that claims the subject line closes it to both.
         let config = config(
             "[[pattern]]\nid = \"assisted-by\"\ndescription = \"d\"\n\
              target = \"trailer\"\nkey = \"assisted-by\"\nregex = '\\S'\n\n\
@@ -457,11 +444,7 @@ mod tests {
         );
 
         assert_eq!(ids(&found), ["co-authored-by.claude"], "{found:#?}");
-        assert_eq!(
-            found[0].line,
-            Some(3),
-            "spec §5.3: the first match is recorded"
-        );
+        assert_eq!(found[0].line, Some(3), "the first match is recorded");
     }
 
     #[test]
@@ -492,7 +475,7 @@ mod tests {
         assert_eq!(
             found[0].trailer_key.as_deref(),
             Some("co-authored-by"),
-            "spec §5.4 prints `trailer co-authored-by`"
+            "the record keeps the config spelling"
         );
         assert_eq!(found[0].value, "Claude <noreply@anthropic.com>");
     }
@@ -508,11 +491,11 @@ mod tests {
 
     #[test]
     fn comment_lines_and_an_empty_message_yield_no_match() {
-        assert!(run_defaults("").is_empty(), "spec §8 criterion 8");
+        assert!(run_defaults("").is_empty());
         assert!(run_defaults("# nothing to see\n#\n").is_empty());
         assert!(
             run_defaults("# Co-authored-by: Claude <noreply@anthropic.com>\n").is_empty(),
-            "spec §5.1: a `#` in the first column drops the line before matching"
+            "a `#` in the first column drops the line before matching"
         );
     }
 
@@ -560,8 +543,8 @@ mod tests {
     #[test]
     fn identity_targets_never_read_message_text() {
         // Both lines would match an identity pattern if the engine tested those
-        // against message text. Their value is `git var` output (spec §5.2), so
-        // with no resolved identity the engine reports nothing.
+        // against message text. Their value is `git var` output, so with no
+        // resolved identity the engine reports nothing.
         for text in [
             "Fix the parser (aider)\n",
             "Fix the parser <dev@cursor.com>\n",
@@ -583,9 +566,9 @@ mod tests {
 
     #[test]
     fn an_aider_suffix_in_the_author_name_matches() {
-        // spec §4.5 anchors `aider.author-name` with `$`, and spec §5.2 says a
-        // flag value is used as given, so the flag is the input that carries an
-        // `(aider)` suffix at the end of the value.
+        // `aider.author-name` accepts any value containing `(aider)`, and a flag
+        // value is used as given, so the flag is the input that can carry the
+        // decoration with nothing after it.
         let found = run_identity(
             "Fix the parser\n",
             "Aider (aider)",
@@ -601,10 +584,10 @@ mod tests {
 
     #[test]
     fn the_aider_name_pattern_matches_a_rendered_ident() {
-        // spec §5.2 renders an ident as `Name <email>`, so `aider.author-name`
-        // must not be anchored at the end of the value: an end anchor never
-        // lands on the decoration and the pattern could not fire on a real
-        // ident read through `git var`.
+        // An ident is rendered `Name <email>`, so `aider.author-name` must not be
+        // anchored at the end of the value: an end anchor never lands on the
+        // decoration and the pattern could not fire on a real ident read through
+        // `git var`.
         let found = run_identity(
             "Fix the parser\n",
             "Aider (aider) <aider@example.com>",
@@ -642,9 +625,9 @@ mod tests {
 
     #[test]
     fn an_identity_match_has_no_message_line() {
-        // spec §5.3 numbers a match by message line; an identity is commit
-        // metadata and occupies none, so the renderer gets `None` rather than a
-        // misleading 0 or 1.
+        // A message match is numbered by line; an identity is commit metadata and
+        // occupies none, so the renderer gets `None` rather than a misleading
+        // 0 or 1.
         let found = run_identity(
             "Fix the parser\n\nBody\n",
             "Aider (aider)",
@@ -668,8 +651,8 @@ mod tests {
 
     #[test]
     fn a_skipped_identity_target_contributes_no_record() {
-        // spec §5.2 and §8 criterion 12: outside a repository there is no
-        // identity to test, so the message result stands alone.
+        // Outside a repository there is no identity to test, so the message
+        // result stands alone.
         let skipped = Identity {
             author: Value::OutsideRepository,
             committer: Value::OutsideRepository,
@@ -687,7 +670,7 @@ mod tests {
     fn a_resolved_identity_is_reported_before_the_message_matches() {
         // The config order alone cannot order an identity against a line, and
         // an identity has no line number to sort by, so the order is fixed:
-        // author, committer, then the message top to bottom (spec §5.3).
+        // author, committer, then the message top to bottom.
         let found = run_identity(
             "aider: fix validation\n\nCo-authored-by: Claude <noreply@anthropic.com>\n",
             "Aider (aider)",
@@ -713,8 +696,8 @@ mod tests {
 
     #[test]
     fn an_identity_pattern_records_at_most_one_match() {
-        // spec §5.3: a pattern is recorded once. The author value is a single
-        // string, so the engine tests it once and cannot report twice.
+        // A pattern is recorded once, and the author value is a single string, so
+        // the engine tests it once and cannot report twice.
         let found = run_identity(
             "Fix the parser\n",
             "Aider (aider)",

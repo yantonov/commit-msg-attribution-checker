@@ -1,12 +1,11 @@
-//! Message parsing (spec §5.1, §5.2): a message file in, the values a pattern
-//! tests out.
+//! Message parsing: a message file in, the values a pattern tests out.
 //!
 //! No matching happens here. The parse owns the two rules every target depends
-//! on — which lines are comments (§5.1) and which lines carry a trailer
-//! (§5.2) — so the match engine tests values and never re-derives shape.
+//! on — which lines are comments, and which lines carry a trailer — so the match
+//! engine tests values and never re-derives shape.
 //!
 //! Identity targets are not here either: their value comes from `git var`, not
-//! from the message file (§5.2).
+//! from the message file.
 
 use std::fmt;
 use std::fs;
@@ -16,15 +15,14 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// The trailer expression fixed by spec §5.2. Compiled once, because every
-/// line of every message is tested against it and the expression cannot vary.
+/// The trailer expression. Compiled once, because every line of every message
+/// is tested against it and the expression cannot vary.
 static TRAILER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.+)$")
-        .expect("the spec §5.2 trailer expression compiles")
+    Regex::new(r"^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.+)$").expect("the trailer expression compiles")
 });
 
-/// A trailer-shaped line: the parts of `^([A-Za-z0-9][A-Za-z0-9-]*):[ \t]*(.+)$`
-/// (spec §5.2).
+/// A trailer-shaped line: the key and the value of a line that matches
+/// [`TRAILER`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trailer {
     /// Stored as written. The comparison ignores case, so lowercasing the
@@ -37,7 +35,7 @@ pub struct Trailer {
 }
 
 impl Trailer {
-    /// spec §5.2: the key comparison is case-insensitive.
+    /// The key comparison is case-insensitive.
     ///
     /// A comparison instead of a lowercased copy, so a config key and the
     /// message key are never rewritten on the way to a match.
@@ -48,17 +46,16 @@ impl Trailer {
 
 /// One line of the file with its place in the file.
 ///
-/// A comment line is kept in [`Message::lines`] rather than dropped, because
-/// spec §5.3 numbers a match by file line: dropping the line would leave a gap
-/// the report has to explain.
+/// A comment line is kept in [`Message::lines`] rather than dropped, because a
+/// match is numbered by file line: dropping the line would leave a gap the
+/// report has to explain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
-    /// 1-based and counts every line of the file, comment lines included
-    /// (spec §5.3).
+    /// 1-based and counts every line of the file, comment lines included.
     pub number: usize,
     /// The line without its terminating `\n` and without one trailing `\r`.
     pub text: String,
-    /// Whether spec §5.1 drops this line before matching.
+    /// Whether this line is dropped before matching.
     pub comment: bool,
     /// `None` when the line has no trailer shape. Always `None` on a comment
     /// line, because `#` cannot start a key.
@@ -67,9 +64,9 @@ pub struct Line {
 
 /// A parsed message file.
 ///
-/// The "claimed by a trailer pattern" state of spec §5.2 lives in the match
-/// engine, not here: trailer, line and subject patterns all run on one line in
-/// one pass, so the gate is a local flag in that pass and outlives nothing.
+/// The "claimed by a trailer pattern" state lives in the match engine, not here:
+/// trailer, line and subject patterns all run on one line in one pass, so the
+/// gate is a local flag in that pass and outlives nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     /// Every line of the file, comment lines included, in file order.
@@ -96,7 +93,7 @@ impl Message {
     }
 
     /// Read and parse a message file, so the caller maps one error type for
-    /// both the read and the decode (spec §6: exit 2 either way).
+    /// both the read and the decode.
     pub fn read(path: &Path) -> Result<Self, MessageError> {
         let bytes = fs::read(path).map_err(|source| MessageError::Read {
             path: path.to_path_buf(),
@@ -105,17 +102,15 @@ impl Message {
         Self::parse(&bytes, path)
     }
 
-    /// The lines a `line` or `subject` pattern may test (spec §5.1).
+    /// The lines a `line` or `subject` pattern may test.
     pub fn lines_to_match(&self) -> impl Iterator<Item = &Line> {
         self.lines.iter().filter(|line| !line.comment)
     }
 
-    /// The value of the `subject` target: the first non-comment line
-    /// (spec §5.2).
+    /// The value of the `subject` target: the first non-comment line.
     ///
-    /// Literally the first non-comment line, not the first non-blank one, as
-    /// the spec words it. An empty file, or one with only comments, has no
-    /// subject.
+    /// Literally the first non-comment line, not the first non-blank one. An
+    /// empty file, or one with only comments, has no subject.
     pub fn subject(&self) -> Option<&Line> {
         self.lines_to_match().next()
     }
@@ -124,8 +119,7 @@ impl Message {
 /// Split decoded text into lines.
 fn parse_lines(text: &str) -> Vec<Line> {
     // An empty file has no lines. Splitting first would report one empty line,
-    // and an empty line is a value a `line` pattern may match (spec §8
-    // criterion 8: an empty file must exit 0).
+    // and an empty line is a value a `line` pattern may match.
     if text.is_empty() {
         return Vec::new();
     }
@@ -138,28 +132,25 @@ fn parse_lines(text: &str) -> Vec<Line> {
         .enumerate()
         .map(|(index, raw)| {
             let comment = is_comment(raw);
-            // A CRLF file would otherwise leave `\r` at the end of every value
-            // a pattern tests. Stripped here, once, rather than in each
-            // pattern.
+            // A CRLF file would otherwise leave `\r` at the end of every value a
+            // pattern tests.
             let line = raw.strip_suffix('\r').unwrap_or(raw);
             Line {
                 number: index + 1,
                 text: line.to_owned(),
                 comment,
                 // No comment guard: `#` cannot start a key, so the expression
-                // already declines a comment line (spec §5.1).
+                // already declines a comment line.
                 trailer: parse_trailer(line),
             }
         })
         .collect()
 }
 
-/// spec §5.1: only a `#` in the first column is a comment. This is git's own
-/// rule, so `cleanup=strip` and the check here agree on which lines disappear.
+/// Only a `#` in the first column is a comment. This is git's own rule, so
+/// `cleanup=strip` and the check here agree on which lines disappear.
 fn is_comment(raw: &str) -> bool {
-    // The first byte of the raw line, before any `\r` reasoning: a strip that
-    // ran first could not change this answer, and reading it first makes the
-    // spec's "first byte" rule visible.
+    // The first byte of the raw line: a `\r` strip could not change this answer.
     raw.as_bytes().first() == Some(&b'#')
 }
 
@@ -167,14 +158,12 @@ fn parse_trailer(line: &str) -> Option<Trailer> {
     let captures = TRAILER.captures(line)?;
     Some(Trailer {
         key: captures[1].to_owned(),
-        // `[ \t]*` is greedy, so it drops the separator run only; trailing
-        // spaces stay in the value, exactly as the spec's expression reads.
+        // The separator run is dropped only; trailing spaces stay in the value.
         value: captures[2].to_owned(),
     })
 }
 
-/// A message file that cannot be parsed. Every variant is an I/O error, which
-/// spec §6 maps to exit status 2.
+/// A message file that cannot be parsed. Every variant is an I/O error.
 #[derive(Debug)]
 pub enum MessageError {
     /// The file could not be read: absent, a directory, or a permission error.
@@ -187,7 +176,7 @@ pub enum MessageError {
 }
 
 impl MessageError {
-    /// spec §6: an I/O error exits 2, and the hook and CI branch on that.
+    /// Exit 2, so the hook and CI can tell an error from a match.
     pub fn exit_code(&self) -> u8 {
         2
     }
@@ -236,13 +225,13 @@ mod tests {
     fn hash_in_the_first_column_is_a_comment() {
         let message = parsed_text("# Co-authored-by: Claude <noreply@anthropic.com>\nBody\n");
 
-        assert!(message.lines[0].comment, "spec §5.1");
+        assert!(message.lines[0].comment);
         assert!(!message.lines[1].comment);
     }
 
     #[test]
     fn indented_hash_is_kept() {
-        // spec §5.1: git's cleanup strips only a `#` in the first column, so
+        // git's cleanup strips only a `#` in the first column, so
         // this line is part of the message and must be matched.
         let message = parsed_text("  # Co-authored-by: Claude <noreply@anthropic.com>\n");
 
@@ -303,12 +292,10 @@ mod tests {
 
     #[test]
     fn trailer_parse_fails_without_a_key_and_separator() {
-        // Each line is a value a `line` pattern can still test, so a `None`
-        // here must not mean the line was dropped.
+        // A `None` here must not mean the line was dropped.
         for line in [
             "aider fix validation",
-            // A blank line is a line; an empty file has none, so that case is
-            // tested separately.
+            // A blank line is a line; an empty file has none.
             "\n",
             "Key:",
             "co_authored: x",
@@ -318,7 +305,7 @@ mod tests {
             let message = parsed_text(line);
             assert!(
                 message.lines[0].trailer.is_none(),
-                "{line:?} does not match the spec §5.2 expression"
+                "{line:?} does not match the trailer expression"
             );
             assert!(!message.lines[0].comment, "{line:?} is still matchable");
         }
@@ -351,9 +338,9 @@ mod tests {
 
     #[test]
     fn an_empty_trailer_value_still_carries_one_character() {
-        // The spec expression needs one character after `[ \t]*`, so the run
-        // backtracks: a whitespace-only value survives as one space. Worth
-        // pinning, because `\S` patterns then decline it, as they should.
+        // The expression needs one character after `[ \t]*`, so the run
+        // backtracks: a whitespace-only value survives as one space, which `\S`
+        // patterns then decline.
         let message = parsed_text("Assisted-by:   \n");
         let trailer = message.lines[0].trailer.as_ref().expect("trailer shape");
 
@@ -367,7 +354,7 @@ mod tests {
     #[test]
     fn a_comment_line_offers_no_trailer() {
         // `#` cannot start a key, so the expression declines a comment line on
-        // its own and spec §5.1's drop needs no second guard.
+        // its own.
         let message = parsed_text("# Co-authored-by: Claude <noreply@anthropic.com>\n");
 
         assert!(message.lines[0].comment);
@@ -389,14 +376,14 @@ mod tests {
             ]
         );
         assert!(message.lines[0].comment);
-        assert_eq!(message.lines[4].number, 5, "spec §5.3 counts comments");
+        assert_eq!(message.lines[4].number, 5, "a comment line is counted too");
     }
 
     #[test]
     fn an_empty_file_has_no_lines() {
         let message = parsed_text("");
 
-        assert!(message.lines.is_empty(), "spec §8 criterion 8");
+        assert!(message.lines.is_empty());
         assert!(message.subject().is_none());
         assert_eq!(message.lines_to_match().count(), 0);
     }
@@ -411,14 +398,14 @@ mod tests {
             "the lines and their numbers survive"
         );
         assert!(message.lines.iter().all(|line| line.comment));
-        assert!(message.subject().is_none(), "spec §8 criterion 8");
+        assert!(message.subject().is_none());
         assert_eq!(message.lines_to_match().count(), 0);
     }
 
     #[test]
     fn a_single_newline_is_one_empty_line() {
-        // A blank line is not a comment, so it stays a value a `line` pattern
-        // may test; only a file with no bytes at all has no lines.
+        // A blank line is not a comment, so it stays a value a `line` pattern may
+        // test; only a file with no bytes at all has no lines.
         let message = parsed_text("\n");
 
         assert_eq!(numbered(&message), [(1, "")]);
@@ -492,7 +479,7 @@ mod tests {
         let err = Message::parse(b"Subject\n\xff broken\n", Path::new("COMMIT_EDITMSG"))
             .expect_err("invalid UTF-8 is an error");
 
-        assert_eq!(err.exit_code(), 2, "spec §6: {err}");
+        assert_eq!(err.exit_code(), 2, "{err}");
         assert!(matches!(err, MessageError::NotUtf8 { .. }), "{err}");
         let message = err.to_string();
         assert!(message.contains("COMMIT_EDITMSG"), "{message}");
