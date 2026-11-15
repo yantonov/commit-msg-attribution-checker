@@ -212,10 +212,8 @@ impl std::fmt::Display for CreateError {
 
 fn create(inputs: &Inputs) -> Result<PathBuf, CreateError> {
     let path = resolve::target_path(inputs).ok_or(CreateError::NoPath)?;
-    // The absolute path, because a relative `--config` is resolved against the
-    // working directory. `std::path::absolute` rather than `canonicalize`: the
-    // file does not exist yet, and the path must not be rewritten through
-    // symbolic links the user did not name.
+    // `absolute` rather than `canonicalize`: the file does not exist yet, and the
+    // path must not be rewritten through symbolic links the user did not name.
     let path = std::path::absolute(&path).map_err(|source| CreateError::Io {
         path: path.clone(),
         source,
@@ -223,8 +221,8 @@ fn create(inputs: &Inputs) -> Result<PathBuf, CreateError> {
 
     check_absent(&path)?;
 
-    // `absolute` leaves the path below the working directory for a bare file
-    // name, so the parent is always present; the fallback keeps that implicit.
+    // A non-existent root, such as `--config Q:\`, still has no parent, so this
+    // stays a fallback and not an `expect`.
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|source| CreateError::Io {
         path: parent.to_path_buf(),
