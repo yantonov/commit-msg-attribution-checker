@@ -1,11 +1,12 @@
 ---
 title: "Cut comments that restate the code or a test, keeping only the why"
-status: in_progress
+status: closed
 priority: 2
 deps: []
 attachments: []
 created: 2026-11-15T09:52:41Z
-updated: 2026-11-15T09:52:41Z
+updated: 2026-11-15T10:01:10Z
+closed-at: 2026-11-15T10:01:10Z
 ---
 Follow-up to p7hfs, which removed 338 spec references but left 1190 comment lines. This crate is binary-only (no lib.rs), so no /// serves a docs consumer. About 540 of the 1190 restate an identifier or a shape a test already asserts byte-for-byte. The spec and the tests are the authority for behaviour; a comment that repeats them is a second copy that goes stale.
 

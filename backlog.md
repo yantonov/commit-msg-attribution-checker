@@ -1,5 +1,4 @@
 ## Active
-- [>] Cut comments that restate the code or a test, keeping only the why #x3op6c
 
 ## Closed
 - [x] App placeholder: cargo scaffold #app-placeholder
@@ -23,6 +22,7 @@
 - [x] README: move Motivation below the table of contents #lde4d
 - [x] Add Apache-2.0 license #kzrww2
 - [x] Remove comments that restate the code and spec references from src and tests #p7hfs
+- [x] Cut comments that restate the code or a test, keeping only the why #x3op6c
 - [x] verify --json output #verify-json <- [cmd-verify]
 - [x] Hook integration and smoke test #hook-integration <- [cmd-verify]
 - [x] Dogfood the checker on this repo #dogfood <- [hook-integration]
