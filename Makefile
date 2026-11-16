@@ -49,5 +49,6 @@ build-release:
 # make stops before the copy runs.
 install: build-release
 	@mkdir -p "$$HOME/.local/bin"
-	@cp target/release/commit-msg-attribution-checker "$$HOME/.local/bin/commit-msg-attribution-checker"
+	@cp target/release/commit-msg-attribution-checker "$$HOME/.local/bin/commit-msg-attribution-checker.tmp"
+	@mv -f "$$HOME/.local/bin/commit-msg-attribution-checker.tmp" "$$HOME/.local/bin/commit-msg-attribution-checker"
 	@echo "Installed: $$HOME/.local/bin/commit-msg-attribution-checker"
