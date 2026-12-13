@@ -1,7 +1,7 @@
 # Public targets are what a contributor needs day to day; internal targets are
 # the individual steps `check` calls, callable on their own for a quick loop.
 
-.PHONY: help help-all check install fmt lint test build build-release
+.PHONY: help help-all check install fmt lint test coverage build build-release
 
 .DEFAULT_GOAL := help
 
@@ -18,10 +18,11 @@ help-all:
 	@echo "  check   - run fmt, clippy and tests, then print one verdict"
 	@echo "  install - release build, copied to $$HOME/.local/bin"
 	@echo ""
-	@echo "Internal targets (the steps of check, plus the build targets):"
+	@echo "Internal targets (the steps of check, the build targets):"
 	@echo "  fmt           - fail if formatting differs (cargo fmt --check)"
 	@echo "  lint          - clippy with warnings as errors"
 	@echo "  test          - cargo test, including the harness placeholder guard"
+	@echo "  coverage      - cargo llvm-cov report (requires cargo-llvm-cov)"
 	@echo "  build         - cargo build"
 	@echo "  build-release - cargo build --release, the artifact install copies"
 
@@ -36,6 +37,13 @@ lint:
 
 test:
 	cargo test
+
+# Not a step of check: it needs cargo-llvm-cov installed, and a contributor
+# without it can still verify the code. The target directory is pinned because
+# the dogfood test compares the installed hook against the binary of the running
+# test, which an alternative directory would move under it.
+coverage:
+	CARGO_LLVM_COV_TARGET_DIR=target cargo llvm-cov
 
 build:
 	cargo build
