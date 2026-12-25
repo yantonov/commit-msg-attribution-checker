@@ -1,30 +1,30 @@
 # Public targets are what a contributor needs day to day; internal targets are
 # the individual steps `check` calls, callable on their own for a quick loop.
 
-.PHONY: help help-all check install fmt lint test coverage build build-release
+.PHONY: build build-release check coverage fmt help help-all install lint test
 
 .DEFAULT_GOAL := help
 
 help:
 	@echo "Usage: make [target]"
 	@echo ""
-	@echo "  check   - run fmt, clippy and tests, then print one verdict"
+	@echo "  check   - Full verification"
 	@echo "  install - release build, copied to $$HOME/.local/bin"
 	@echo ""
 	@echo "Run 'make help-all' for the full list, including internal targets."
 
 help-all:
 	@echo "Public targets:"
-	@echo "  check   - run fmt, clippy and tests, then print one verdict"
+	@echo "  check   - Full verification"
 	@echo "  install - release build, copied to $$HOME/.local/bin"
 	@echo ""
 	@echo "Internal targets (the steps of check, the build targets):"
+	@echo "  build         - cargo build"
+	@echo "  build-release - cargo build --release, the artifact install copies"
+	@echo "  coverage      - cargo llvm-cov report (requires cargo-llvm-cov)"
 	@echo "  fmt           - fail if formatting differs (cargo fmt --check)"
 	@echo "  lint          - clippy with warnings as errors"
 	@echo "  test          - cargo test, including the harness placeholder guard"
-	@echo "  coverage      - cargo llvm-cov report (requires cargo-llvm-cov)"
-	@echo "  build         - cargo build"
-	@echo "  build-release - cargo build --release, the artifact install copies"
 
 check: fmt lint test
 	@echo "ALL CHECKS PASSED"
